@@ -47,7 +47,7 @@ function seatBelow(event) {
   return el?.parentElement === event.currentTarget.parentElement ? el?.dataset.seat : null;
 }
 
-export function TableCircle({ seats, onPick, onMove, selected = [], actor, allowed, label, roles = false, numberSelection = false, children, marker, badges, links }) {
+export function TableCircle({ seats, onPick, onMove, selected = [], actor, allowed, label, roles = false, numberSelection = false, children, marker, badges, links, arrowClass }) {
   const offset = useContext(Rotation);
   const gesture = useRef(null);
   const [drag, setDrag] = useState(null);
@@ -82,7 +82,7 @@ export function TableCircle({ seats, onPick, onMove, selected = [], actor, allow
   return <div className={`circle-wrap ${roles ? 'with-roles' : ''}`} role="group" aria-label={label || 'Mesa en sentido horario'}>
     <div className={`circle ${seats.length >= 11 ? "dense" : ""}`} style={{ '--min-size': `${Math.max(282, rows * tileHeight + (roles ? 22 : 10))}px` }}>
       <div className="dial" aria-hidden="true" />
-      {!!links?.length && <NightArrows seats={seats} links={links} offset={offset} />}
+      {!!links?.length && <NightArrows seats={seats} links={links} offset={offset} className={arrowClass} />}
       <div className="dial-center">{children}</div>
       {seats.map((seat, i) => {
         const [x, y] = coords[(i + offset) % seats.length];

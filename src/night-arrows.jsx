@@ -29,7 +29,7 @@ function arrowPath(from, to, center, sameSeat) {
   return `M ${from.x + ux * start} ${from.y + uy * start} Q ${midpoint.x - uy * bend} ${midpoint.y + ux * bend} ${to.x - ux * end} ${to.y - uy * end}`;
 }
 
-export function NightArrows({ seats, links, offset }) {
+export function NightArrows({ seats, links, offset, className = 'night-arrows' }) {
   const svg = useRef(null);
   const id = useId();
   const [paths, setPaths] = useState([]);
@@ -57,7 +57,7 @@ export function NightArrows({ seats, links, offset }) {
     tokens.forEach(token => observer.observe(token.closest('.place')));
     return () => observer.disconnect();
   }, [seats, links, offset]);
-  return <svg ref={svg} className="night-arrows" aria-hidden="true">
+  return <svg ref={svg} className={className} aria-hidden="true">
     <defs>
       {['choice', 'redirect'].map(kind => <marker key={kind} id={id + kind}
         markerWidth="11" markerHeight="10" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse">

@@ -310,6 +310,10 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
     })}</div>}
     <section className="panel flow-table day-editor">
       <MarkedTable seats={game.seats} voted={voted} block={block} roles={!!statusBySeat}
+        arrowClass="nomination-arrows"
+        links={voted.filter((entry, index) => entry.from !== entry.to &&
+          voted.findIndex(other => other.from === entry.from && other.to === entry.to) === index)
+          .map(({ from, to }) => ({ from, to }))}
         marker={statusBySeat ? p => statusBySeat.get(p.id).length ? '!' : '' : undefined}
         selected={openBallot ? [openBallot.from, openBallot.to] : [from?.id, target?.id].filter(Boolean)}
         onPick={picking && !openBallot && !submitting ? pick : undefined} allowed={picking && !openBallot ? eligible.map(p => p.id) : undefined}>
