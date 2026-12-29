@@ -38,4 +38,4 @@ This runs the unit and browser tests. Browser tests require Chrome or Chromium; 
 
 ## License and attribution
 
-Application code is available under the [MIT License](LICENSE). Blood on the Clocktower, its characters, and related trademarks belong to The Pandemonium Institute. This fan-made companion is not affiliated with or endorsed by the publisher. Consult the official rules and almanacs for authoritative rulings.
+Application code is copyright © 2026 JuanMHuerta and is available under the [GNU General Public License, version 3](LICENSE). Blood on the Clocktower, its characters, and related trademarks belong to The Pandemonium Institute. This fan-made companion is not affiliated with or endorsed by the publisher. Consult the official rules and almanacs for authoritative rulings.
