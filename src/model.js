@@ -3,7 +3,7 @@ import { newId } from './id.js';
 import { allowsDeadNominees, applyScript, getScript, isTraveller } from './scripts.js';
 import { ROLES, rolesFor, SNAPSHOT } from './content.js';
 import { assignment, completeBag, reconcileSetup, setupWarnings } from './setup.js';
-import { ballotProblems, event, findSeat, kill, mark, revive, setRole } from './rules.js';
+import { ballotProblems, event, findSeat, kill, mark, revive, setRole, setTeam } from './rules.js';
 
 export const emptyBook = () => ({ version: 1, revision: 0, people: [], sessions: [], games: [], scripts: [], preferredScript: 'tb' });
 export const nameOf = (game, id) => id === 'storyteller' ? 'Narrador' : findSeat(game, id)?.name ?? game.departed?.find(p => p.id === id)?.name ?? 'Sin registrar';
@@ -124,6 +124,7 @@ export function editSeat(game, id, fields) {
     revive(game, seat);
   }
   if (game.status === 'active') setRole(game, seat, fields.role, fields.believed || fields.role);
+  if ('team' in fields) setTeam(game, seat, fields.team);
   if ('gained' in fields && fields.gained !== seat.gained) {
     if (fields.gained) seat.gainedRound = game.round + Number(game.phase === 'day');
     else delete seat.gainedRound;
@@ -141,6 +142,7 @@ export function amendEvent(game, id, fields) {
     if (fields.from && fields.from !== entry.from) {
       fields = { ...fields, minionNominated: registration(game, findSeat(game, fields.from), 'minion') };
     }
+    if (fields.to && fields.to !== entry.to) delete entry.nomineeTeam;
     if ('votes' in fields && fields.votes !== entry.votes) {
       // A corrected total alone no longer proves which people voted.
       fields = { ...fields };

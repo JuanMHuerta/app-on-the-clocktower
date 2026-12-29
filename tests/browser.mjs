@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { access, mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium, firefox, webkit } from 'playwright-core';
 import { preview } from 'vite';
+import { table as quizTable } from './quiz/fixture.js';
+import { kill } from '../src/rules.js';
 
 const engine = { chromium, firefox, webkit }[process.env.VIGILIA_BROWSER || 'chromium'];
 if (!engine) throw new Error('VIGILIA_BROWSER must be chromium, firefox or webkit');
@@ -68,9 +70,47 @@ async function noSecretDom(page, extra = []) {
   for (const value of ['Información de esbirros', 'Borrachín', 'Habilidad gastada', 'Anotación secreta', 'Texto interno', ...extra]) {
     assert.equal(await text(page, value).count(), 0, `Private text mounted in safe screen: ${value}`);
   }
-  assert.equal(await page.locator('.private-bar, .grimoire, .night-index').count(), 0);
+  assert.equal(await page.locator('.private-bar, .grimoire, .night-index, .night-arrows').count(), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
+
+test('FA-E-08 Toymaker directs the Storyteller to record a required missed Imp attack', async () => {
+  const context = await browser.newContext({ viewport: phone, ...touch });
+  try {
+    const { book, game, seat, night } = quizTable('tb', ['imp', 'baron', 'chef', 'monk', 'soldier'], {
+      modifiers: ['toymaker'],
+    });
+    kill(game, seat('chef').id, 'manual');
+    kill(game, seat('monk').id, 'manual');
+    night();
+    const page = await context.newPage();
+    await page.goto(url);
+    await visible(button(page, 'Nueva partida'));
+    await page.evaluate(localBook => new Promise((resolve, reject) => {
+      const request = indexedDB.open('la-vigilia', 1);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('registro', 'readwrite');
+        tx.objectStore('registro').put(localBook, 'grimorio');
+        tx.onabort = () => reject(tx.error);
+        tx.oncomplete = () => { db.close(); resolve(); };
+      };
+    }), book);
+    await page.reload();
+    await unlock(page);
+    await visible(heading(page, 'Juguetero'));
+    await click(page, 'Siguiente');
+    await visible(text(page, 'El Diablillo se queda dormido. Debe pasar esta noche sin atacar por el Juguetero.'));
+    assert.equal(await page.getByRole('group', { name: 'Elegir objetivos' }).count(), 0);
+    await click(page, 'Registrar noche sin ataque');
+    await visible(heading(page, 'Noche revisada'));
+    await click(page, 'Ocultar grimorio');
+    await noSecretDom(page, ['Juguetero']);
+  } finally {
+    await context.close();
+  }
+});
 
 test('Runs an offline Spanish session across setup, reveal, daytime, night, undo, recovery and historical corrections', { timeout: 60_000 }, async () => {
   const context = await browser.newContext({ viewport: phone, ...touch });
@@ -284,6 +324,10 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     await click(page, 'Empezar la noche');
     await visible(heading(page, 'Noche 2'));
     await click(page, 'Ana');
+    await visible(page.locator('.night-arrows .arrow-line'));
+    await click(page, 'Ana');
+    await hidden(page.locator('.night-arrows'));
+    await click(page, 'Ana');
     await click(page, 'Siguiente');
     await visible(heading(page, 'Dani'));
     await click(page, 'Ciro');
@@ -327,7 +371,18 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     await click(page, 'Confirmar victoria');
     assert.equal(await page.getByLabel('Equipo ganador', { exact: true }).inputValue(), 'good');
     await click(page, 'Confirmar cierre');
+    await visible(heading(page, 'Estadísticas de la partida'));
+    await visible(heading(page, 'Fases de juego'));
     await visible(heading(page, 'Ficha de la partida'));
+    await noHorizontalScroll(page);
+    await click(page, 'Exportar partida');
+    const gameDownload = page.waitForEvent('download');
+    await click(page, 'Descargar ZIP');
+    const archive = await gameDownload;
+    assert.match(archive.suggestedFilename(), /^clocktower-partida-.*\.zip$/);
+    const bytes = await readFile(await archive.path());
+    assert.equal(bytes.readUInt32LE(0), 0x04034b50);
+    await click(page, 'Eventos');
     await page.locator('.history-row').filter({ hasText: 'Bea nominó a Ana' }).getByRole('button', { name: 'Editar' }).click();
     await page.getByLabel('Total de votos', { exact: true }).fill('6');
     await click(page, 'Guardar corrección');
@@ -339,8 +394,13 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     await visible(audit.getByText('Bea nominó a Ana · 5 → Bea nominó a Ana · 6', { exact: true }));
     await click(page, 'Ocultar grimorio');
     await visible(heading(page, 'Historial de partidas'));
+    await click(page, 'Exportar todos los datos');
+    const bookDownload = page.waitForEvent('download');
+    await click(page, 'Descargar ZIP');
+    assert.match((await bookDownload).suggestedFilename(), /^clocktower-datos-.*\.zip$/);
     await page.locator('.list-row').filter({ hasText: 'Partida 1' }).click();
     await click(page, 'Abrir grimorio');
+    await click(page, 'Eventos');
     await visible(text(page, 'Bea nominó a Ana · 6'));
     await click(page, 'Inicio');
     await click(page, 'Nueva partida');

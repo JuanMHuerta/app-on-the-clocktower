@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, History, Moon, Pencil, Sun } from 'lucide-react';
+import { Check, Download, History, Moon, Pencil, Sun } from 'lucide-react';
 import { gameCharacters } from './scripts.js';
 import { catalogIds, ROLES, roleName, TEAMS } from './content.js';
 import { nominationOptions } from './rules.js';
@@ -7,6 +7,7 @@ import { answerLabel } from './night-view.jsx';
 import { amendEvent, gameLabel, nameOf, statusLabel } from './model.js';
 import { Badge, Button, Field, Modal, SeatSelect } from './ui.jsx';
 import { RolePicker } from './table.jsx';
+import { StatisticsView } from './statistics-view.jsx';
 
 const when = date => new Intl.DateTimeFormat('es', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(date));
 const causes = { exile: 'exilio', host: 'muerte del huésped', manual: 'manual', attack: 'ataque del demonio', selfAttack: 'ataque a sí mismo', execution: 'ejecución', slayer: 'disparo' };
@@ -68,30 +69,38 @@ function eventDetails(game, entry) {
   return entry.note;
 }
 
-export function HistoryView({ game, change }) {
-  const [tab, setTab] = useState('events');
+export function HistoryView({ game, change, onExport }) {
+  const closed = ['completed', 'abandoned'].includes(game.status);
+  const [tab, setTab] = useState(closed ? 'statistics' : 'events');
   const [selected, setSelected] = useState(null);
   const [notes, setNotes] = useState(game.notes);
-  const closed = ['completed', 'abandoned'].includes(game.status);
   const entry = game.events.find(record => record.id === selected);
   return <section className="page-block">
     <div className="page-title"><div><h1>Historial</h1><p>{gameLabel(game)} · {statusLabel[game.status]} · {game.snapshot}</p></div>
-      {closed && <Badge tone={game.outcome ?? ''}>{game.outcome ? TEAMS[game.outcome] : 'Resultado sin registrar'}</Badge>}</div>
-    {closed && <section className="panel content-panel">
-      <h2>Ficha de la partida</h2>
-      <Field label="Resultado"><select value={game.outcome ?? ''} onChange={e => {
-        const value = e.target.value;
-        change('Corrigió el resultado', draft => { draft.outcome = value || null; });
-      }}><option value="">Sin registrar</option><option value="good">Bien</option><option value="evil">Mal</option></select></Field>
-      <Field label="Notas de la partida"><textarea value={notes} maxLength={1500} onChange={e => setNotes(e.target.value)} /></Field>
-      <div className="actions"><Button icon={Check} disabled={notes === game.notes}
-        onClick={() => change('Editó las notas de la partida', draft => { draft.notes = notes; })}>Guardar notas</Button></div>
-    </section>}
+      <div className="actions">
+        {closed && <Badge tone={game.outcome ?? ''}>{game.outcome ? `Victoria del ${TEAMS[game.outcome].toLowerCase()}` : 'Resultado sin registrar'}</Badge>}
+        <Button icon={Download} onClick={onExport}>Exportar partida</Button>
+      </div>
+    </div>
     <div className="step-tabs">
+      {closed && <button type="button" aria-current={tab === 'statistics' ? 'page' : undefined} onClick={() => setTab('statistics')}>Resumen</button>}
       <button type="button" aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}>Eventos</button>
       <button type="button" aria-current={tab === 'audit' ? 'page' : undefined} onClick={() => setTab('audit')}>Auditoría</button>
     </div>
-    <div className="records panel">
+    {tab === 'statistics' && <>
+      <StatisticsView game={game} describe={entry => summary(game, entry)} />
+      <section className="panel content-panel">
+        <h2>Ficha de la partida</h2>
+        <Field label="Resultado"><select value={game.outcome ?? ''} onChange={e => {
+          const value = e.target.value;
+          change('Corrigió el resultado', draft => { draft.outcome = value || null; });
+        }}><option value="">Sin registrar</option><option value="good">Bien</option><option value="evil">Mal</option></select></Field>
+        <Field label="Notas de la partida"><textarea value={notes} maxLength={1500} onChange={e => setNotes(e.target.value)} /></Field>
+        <div className="actions"><Button icon={Check} disabled={notes === game.notes}
+          onClick={() => change('Editó las notas de la partida', draft => { draft.notes = notes; })}>Guardar notas</Button></div>
+      </section>
+    </>}
+    {tab !== 'statistics' && <div className="records panel">
       {tab === 'events' ? (
         game.events.length ? [...game.events].reverse().map(record => <div className="history-row" key={record.id}>
           <span className="history-icon">{record.phase === 'night' ? <Moon size={17} /> : <Sun size={17} />}</span>
@@ -116,7 +125,7 @@ export function HistoryView({ game, change }) {
           }[log.kind]}</Badge>
         </div>) : <div className="empty"><h3>Aún no hay cambios</h3></div>
       )}
-    </div>
+    </div>}
     {entry && <EventEditor key={entry.id} entry={entry} game={game} change={change} close={() => setSelected(null)} />}
   </section>;
 }

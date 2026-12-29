@@ -19,6 +19,7 @@ import { Rotation } from './table.jsx';
 import { DayView } from './day-view.jsx';
 import { Grimoire, PublicTable, RevealComposer } from './grimoire.jsx';
 import { HistoryView } from './history.jsx';
+import { ExportDialog } from './export-dialog.jsx';
 import { Home, RosterDialog } from './home.jsx';
 import { changeGame, closeGame, createGame, gameLabel, lastUndoable, nameOf, newSeat, publicTable, undo } from './model.js';
 import { publicDayOf } from './model.js';
@@ -286,7 +287,7 @@ function App() {
         book={book} active={active} selectedSession={selectedSession} openInstall={openInstall} offline={offline} navigate={navigate} onGuide={() => setDialog({ kind: 'guide' })}
         onRoster={id => setDialog({ kind: 'roster', id })} onOpen={openPublic}
         onNew={id => setDialog({ kind: 'roster', id, start: true })}
-        onHistory={id => requestPrivate(id, 'history')} screen={screen}
+        onHistory={id => requestPrivate(id, 'history')} onExport={() => setDialog({ kind: 'export' })} screen={screen}
       />}
       {publicDay && <DayView key={`public/${active.id}/${active.round}`} game={publicDayOf(active)} change={change} onPrivate={openPhase}
         onUndoNomination={lastUndoable(active)?.label === 'Registró nominación' ? async () => {
@@ -334,7 +335,8 @@ function App() {
               <button aria-current={tab === 'history' ? 'page' : undefined} onClick={() => setTab('history')}><History size={17} /> Historial</button>
             </nav>
             {tab === 'grimoire' ? <Grimoire key={game.id} game={game} change={change} reveal={show} onReveal={() => setDialog({ kind: 'composer' })} /> :
-              tab === 'history' || game.status !== 'active' ? <HistoryView key={game.id} game={game} change={change} /> :
+              tab === 'history' || game.status !== 'active' ? <HistoryView key={`${game.id}/${game.status}`} game={game} change={change}
+                onExport={() => setDialog({ kind: 'export', gameId: game.id })} /> :
                 game.phase === 'night' ? <NightView key={`${game.id}/${game.round}`} game={game} change={change} reveal={show} advance={() => setDialog({ kind: 'advance' })} /> :
                   <DayView key={`${game.id}/${game.round}`} game={game} change={change} reveal={show} advance={() => {
                     if (apparentWin(game, true)) setShowWin(true);
@@ -348,6 +350,7 @@ function App() {
     {dialog?.kind === 'help' && <Help onClose={closeDialog} />}
     {dialog?.kind === 'guide' && <Guide onClose={closeDialog} script={dialog.script ?? (privateScreen ? { id: game.scriptId ?? 'tb', name: game.script, roles: gameCharacters(game) } : getScript(book))} />}
     {dialog?.kind === 'install' && <InstallDialog status={offline} busy={busy} active={active} close={closeDialog} />}
+    {dialog?.kind === 'export' && <ExportDialog gameId={dialog.gameId} onClose={closeDialog} />}
     {dialog?.kind === 'menu' && <Modal title="App on the Clocktower" onClose={closeDialog}>
       <nav className="menu-nav" aria-label="Navegación">{navigation}
         <button onClick={() => setDialog({ kind: 'guide' })}><BookOpen size={18} />Personajes</button>

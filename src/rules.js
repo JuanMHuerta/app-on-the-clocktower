@@ -1,6 +1,6 @@
 import { consumeBallot, countBallot, narrator, presiding, registration, specialVoters } from './ballots.js';
 import { allowsDeadNominees, isTraveller } from './scripts.js';
-import { activeRole, hasAbility, protectedBy, event, executions, findSeat, impaired, isDemon, mark, neighbors, playersAlive, registeredTeams, registersAs, scenes, unique, works } from './state.js';
+import { activeRole, hasAbility, protectedBy, event, executions, findSeat, impaired, isDemon, mark, neighbors, playersAlive, registeredTeams, registersAs, residentsAlive, scenes, unique, works } from './state.js';
 import { checkAcrobats, resolvePower } from './powers.js';
 import { spend, selectGoon, truthMode } from './abilities.js';
 export * from './state.js';
@@ -135,13 +135,25 @@ export * from './mortality.js';
 
 export const basicSteps = [...infoKinds, 'minions', 'demon_info', 'monk', 'butler', 'poisoner', 'imp', 'spy', 'new_imp', 'scarlet_woman', 'custom'];
 
+export function impToymaker(game) {
+  if (!game.setup?.modifiers?.includes('toymaker')) return null;
+  const passed = game.events.some(e => e.type === 'nightAction' && e.step.kind === 'imp' &&
+    e.status === 'recorded' && e.input.pass);
+  return !passed && residentsAlive(game).length === 3 ? 'required' : 'optional';
+}
+
 export function resolveNight(game, step, input, status = 'recorded') {
   if (game.phase !== 'night') throw new Error('El asistente solo registra acciones durante la noche.');
   if (game.nightActions[step.id]?.status === 'recorded') throw new Error('El paso ya está registrado. Usa Deshacer para revertirlo.');
   const entry = { step, status, input };
   const actor = findSeat(game, step.actor);
   const targets = input.targets ?? [];
-  if (status === 'recorded' && ['poisoner', 'monk', 'butler', 'imp', 'fortune_teller', 'ravenkeeper'].includes(step.kind)) {
+  const impAction = status === 'recorded' && step.kind === 'imp';
+  const toymaker = impAction && impToymaker(game);
+  if (impAction && input.pass && (!toymaker || targets.length)) throw new Error('El Diablillo debe elegir un objetivo.');
+  if (toymaker === 'required' && !input.pass) throw new Error('El Juguetero impide el ataque esta noche.');
+  if (status === 'recorded' && !(impAction && input.pass) &&
+      ['poisoner', 'monk', 'butler', 'imp', 'fortune_teller', 'ravenkeeper'].includes(step.kind)) {
     const count = step.kind === 'fortune_teller' ? 2 : 1;
     const valid = targetsFor(game, step).map(seat => seat.id);
     if (targets.length !== count || unique(targets).length !== count || targets.some(id => !valid.includes(id))) {
@@ -160,7 +172,7 @@ export function resolveNight(game, step, input, status = 'recorded') {
       changes.push(`Se aplicó el recordatorio a ${findSeat(game, targets[0]).name}.`);
     } else changes.push('Se anotó la elección. La habilidad no aplicó un efecto.');
   }
-  if (status === 'recorded' && step.kind === 'imp') changes.push(...attack(game, step.actor, targets[0], input));
+  if (impAction) changes.push(...input.pass ? ['Sin ataque por el Juguetero.'] : attack(game, step.actor, targets[0], input));
   if (status === 'recorded' && actor && START_INFO.includes(step.kind) && input.answer != null && targets.length === 2) {
     const qualifying = targets.filter(id => registersAs(game, findSeat(game, id)).includes(input.answer));
     if (qualifying.length === 1) entry.match = qualifying[0];
@@ -274,6 +286,7 @@ export function nominate(game, from, to, votes, register = false, ghostVoters = 
   const livingIds = playersAlive(game).map(p => p.id);
   const record = event(game, 'nomination', {
     from, to, votes: triggered ? null : votes, threshold: voteStats(game).minimum,
+    ...(from === narrator.id && { nomineeTeam: virgin?.team }),
     triggered, livingIds, minionNominated: registration(game, nominator, 'minion'), ghostVoters: triggered ? [] : ghostVoters,
   });
   if (triggered) execute(game, from, false, 'virgin');

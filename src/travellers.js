@@ -1,8 +1,14 @@
 import { newId } from './id.js';
+import { roleName, TEAMS } from './content.js';
 import { newSeat } from './model.js';
 import { isTraveller, normalize, travellersFor } from './scripts.js';
-import { event, findSeat, removeSource, scenes, works } from './state.js';
+import { event, findSeat, isDemon, removeSource, scenes, works } from './state.js';
 import { kill } from './mortality.js';
+
+export function travellerCard(game, seat) {
+  const demons = seat.team === 'evil' ? game.seats.filter(p => isDemon(p) && (p.alive || p.feignsDeath)) : [];
+  return { title: TEAMS[seat.team], lines: [roleName(seat.role), ...demons.map(p => 'Demonio · ' + p.name)] };
+}
 
 export function joinTraveller(game, { name, role, team, after }) {
   if (game.status !== 'active' || game.seats.length >= 20 || !travellersFor(game).includes(role) ||

@@ -1,6 +1,6 @@
 import { assignRole, isMinion, isOutsider, selectGoon } from './abilities.js';
 import { kill, protection } from './mortality.js';
-import { findSeat, guarded, mark, revive, works } from './state.js';
+import { canTurnEvil, findSeat, guarded, mark, revive, works } from './state.js';
 
 export const attackKinds = ['zombuul', 'pukka', 'pukka_delay', 'po', 'shabaloth', 'shabaloth_return',
   'no_dashii', 'vortox', 'vigormortis', 'fang_gu', 'kazali', 'lord_of_typhon', 'lleech', 'ojo',
@@ -25,7 +25,7 @@ function hit(game, actor, target, input) {
   const victim = works(game, target, 'mayor') && !guarded(game, target) && input.redirect ?
     findSeat(game, input.redirect) : target;
   if (!victim) return;
-  if (kind === 'fang_gu' && !game.fangJumped && victim.alive && isOutsider(victim) &&
+  if (kind === 'fang_gu' && !game.fangJumped && victim.alive && isOutsider(victim) && canTurnEvil(game, victim) &&
       !protection(game, victim, 'attack') && !protection(game, actor, 'fang_gu')) {
     const death = kill(game, actor.id, 'fang_gu', null, { noSuccession: true, source: actor.id });
     if (death) {

@@ -1,21 +1,32 @@
 # App on the Clocktower
 
-An unofficial Spanish-language Storyteller companion for in-person games of Blood on the Clocktower. It helps prepare the bag, record physical token draws, manage the grimoire, and guide nights and days.
+**A Spanish-language Storyteller companion for in-person Blood on the Clocktower games.**
 
-The app includes the three base scripts, a wider character catalogue, custom scripts, local history, and undo. It works offline after its first successful load and can be installed from a supported browser. The Storyteller remains responsible for judging abilities and unusual interactions.
+[Open the app](https://juanmhuerta.github.io/app-on-the-clocktower/) · [Artwork notes](docs/artwork.md) · [Edition references](docs/editions.md)
 
-**[Open the app](https://juanmhuerta.github.io/app-on-the-clocktower/)**
+![A moonlit village and clock tower](public/village.webp)
+
+Prepare the bag, record physical token draws, and keep the grimoire close at hand throughout the game. This is an independent fan project: the Storyteller makes the final call on abilities and unusual interactions.
+
+## At the table
+
+- Set up players and characters using the three base scripts or a custom script, with a wider character catalogue for reference.
+- Follow night prompts, track conditions and reminders, and manage nominations, votes, executions, and day actions.
+- Review game history and statistics, undo changes, and export a game or all local data as JSON and CSV files.
+- Install the app from a supported browser and use it offline after its first successful load.
+
+Game data stays in the browser on that device; it is not synchronized and may be lost when browser data is cleared. Exports contain private player and grimoire information, so keep them secure. Wait for **Disponible sin conexión** before going offline.
 
 ## Run locally
 
-Node.js 22.12 or newer is required.
+Requires Node.js 22.12 or newer.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-For an offline-capable local build, run `npm run build` followed by `npm run preview`. Wait for **Disponible sin conexión** before going offline. Data is stored in the browser on each device. It is not synchronized and can be lost if browser data is cleared.
+For a production build, run `npm run build` and `npm run preview`. The app is built with React and Vite and can be served from a root or subdirectory. Pushing to `main` runs the checks and deploys to GitHub Pages through [GitHub Actions](.github/workflows/pages.yml).
 
 ## Verify
 
@@ -23,8 +34,8 @@ For an offline-capable local build, run `npm run build` followed by `npm run pre
 npm run check
 ```
 
-This runs the unit and browser tests. Browser tests need Chrome or Chromium. Set `CHROME_BIN` if it is not at `/usr/bin/google-chrome` or installed through Playwright.
+This runs the unit and browser tests. Browser tests require Chrome or Chromium; set `CHROME_BIN` if it is not at `/usr/bin/google-chrome` or installed through Playwright.
 
 ## License and attribution
 
-The original application code is available under the [MIT License](LICENSE). Blood on the Clocktower, its characters, and related trademarks belong to The Pandemonium Institute. This project is an independent fan-made companion and is not affiliated with or endorsed by the publisher. See [artwork notes](docs/artwork.md) for the generated script illustrations.
+Application code is available under the [MIT License](LICENSE). Blood on the Clocktower, its characters, and related trademarks belong to The Pandemonium Institute. This fan-made companion is not affiliated with or endorsed by the publisher. Consult the official rules and almanacs for authoritative rulings.

@@ -1,5 +1,5 @@
 import { ROLES, roleName, TEAMS } from './content.js';
-import { activeRole, changeRole, effectsOn, event, findSeat, hasAbility, impaired, isDemon, mark, works } from './state.js';
+import { activeRole, canTurnEvil, changeRole, effectsOn, event, findSeat, hasAbility, impaired, isDemon, mark, setTeam, works } from './state.js';
 import { deathFor } from './night-order.js';
 
 export const isMinion = seat => ROLES[seat?.role]?.type === 'minion';
@@ -31,8 +31,8 @@ export function assignRole(game, seat, role, source, team = seat.team) {
 }
 
 export function align(game, seat, team, source, silent = false) {
-  if (seat.team === team) return;
-  seat.team = team;
+  if (seat.team === team || team === 'evil' && !canTurnEvil(game, seat)) return;
+  setTeam(game, seat, team);
   event(game, 'alignment', { player: seat.id, team, source: source?.id });
   if (!silent) notify(game, seat, 'Tu alineación', [TEAMS[team]]);
 }
@@ -66,8 +66,10 @@ export function selectGoon(game, actor, ids) {
   if (!goon) return null;
   goon.chosenRound = game.round;
   mark(game, goon.id, 'goon', actor.id, { independent: true });
+  const blocked = actor.team === 'evil' && !canTurnEvil(game, goon);
   align(game, goon, actor.team, actor);
-  return `${goon.name} pasa al ${TEAMS[goon.team]}. ${actor.name} queda bajo los efectos del Matón hasta el anochecer.`;
+  const alignment = blocked ? `${goon.name} conserva su alineación por el Espíritu de marfil.` : `${goon.name} pertenece al ${TEAMS[goon.team]}.`;
+  return `${alignment} ${actor.name} queda bajo los efectos del Matón hasta el anochecer.`;
 }
 
 export function truthMode(game, seat, kind, selected = []) {

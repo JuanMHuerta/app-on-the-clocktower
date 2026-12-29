@@ -1,4 +1,4 @@
-import { ROLES, roleName, rolesFor } from './content.js';
+import { COUNTS, ROLES, roleName, rolesFor } from './content.js';
 import { newId } from './id.js';
 import { isTraveller } from './scripts.js';
 
@@ -12,6 +12,28 @@ export const unique = values => [...new Set(values)];
 export const isDemon = seat => ROLES[seat?.role]?.type === 'demon' || !!seat?.carriesMonster;
 export const hasAbility = (seat, role) => seat?.role === role || seat?.gained === role || seat?.extraAbility === role;
 export const effectsOn = (game, id, kind) => game.effects.filter(effect => effect.target === id && effect.kind === kind);
+export function opposingTwin(game, seat) {
+  const partner = findSeat(game, seat?.link);
+  return seat?.team && partner?.team && partner.team !== seat.team ? partner : null;
+}
+
+export function setTeam(game, seat, team) {
+  if (seat.team === team) return;
+  seat.team = team;
+  for (const twin of game.seats) {
+    if (hasAbility(twin, 'evil_twin') && twin.link && (twin === seat || twin.link === seat.id) &&
+        !opposingTwin(game, twin)) delete twin.link;
+  }
+}
+
+export function canTurnEvil(game, seat) {
+  if (seat.team === 'evil' || isTraveller(seat) || !game.setup?.modifiers?.includes('spirit_of_ivory')) return true;
+  const residents = game.seats.filter(player => !isTraveller(player));
+  const [, , minions, demons] = COUNTS[residents.length] ?? [];
+  if (minions == null) return true;
+  // Dead residents keep their alignment. A Fang Gu jump adds to the evil team.
+  return residents.filter(player => player.team === 'evil').length < minions + demons + 1;
+}
 export const isActive = (game, seat, seen) => !!seat && (seat.alive || seat.feignsDeath ||
   game.effects.some(e => {
     if (e.target !== seat.id || !['bone_collector', 'retained'].includes(e.kind)) return false;
@@ -69,7 +91,7 @@ export function setRole(game, seat, role, believed = role) {
 
 export function changeRole(game, seat, role, source, team = seat.team) {
   setRole(game, seat, role);
-  seat.team = team;
+  setTeam(game, seat, team);
   event(game, 'roleChange', { player: seat.id, role, source, team });
 }
 

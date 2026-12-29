@@ -1,6 +1,6 @@
 import { ROLES, rolesFor } from './content.js';
 import { isTraveller } from './scripts.js';
-import { findSeat, isDemon, lastDay, neighbors, playersAlive, townNeighbors } from './state.js';
+import { findSeat, isDemon, lastDay, neighbors, opposingTwin, playersAlive, townNeighbors } from './state.js';
 import { demonInfoEnabled, onceAtNight, startRound } from './night-order.js';
 import { isMinion, isTown } from './abilities.js';
 
@@ -59,9 +59,14 @@ export function nightTask(game, step, input = {}) {
   }
   switch (kind) {
     case 'grandmother':
-    case 'evil_twin':
       task.preset = actor.link ? [actor.link] : everyone.filter(p => p !== actor && p.role === game.setup.links?.[kind]).slice(0,1).map(p => p.id);
       break;
+    case 'evil_twin': {
+      task.seats = task.seats.filter(p => p.team && p.team !== actor.team);
+      const partner = opposingTwin(game, actor) ?? task.seats.find(p => p.role === game.setup.links?.[kind]);
+      task.preset = partner ? [partner.id] : [];
+      break;
+    }
     case 'setup_link':
       select(1, actor.role === 'bounty_hunter' ? 'Aldeano malvado' :
         actor.role === 'lycanthrope' ? 'Falso positivo' : 'Persona ebria',

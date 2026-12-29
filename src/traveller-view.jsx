@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { Check, Eye, Footprints, LogOut, Plus } from 'lucide-react';
 import { ROLES, roleName, TEAMS } from './content.js';
 import { isTraveller, normalize, travellersFor } from './scripts.js';
-import { isDemon } from './state.js';
-import { canExile, exile, joinTraveller, leaveTraveller } from './travellers.js';
+import { canExile, exile, joinTraveller, leaveTraveller, travellerCard } from './travellers.js';
 import { Button, Field, Modal, RoleIcon, SeatSelect } from './ui.jsx';
 
 export function TravellerPanel({ game, change, reveal, day = false }) {
@@ -27,10 +26,7 @@ export function TravellerPanel({ game, change, reveal, day = false }) {
       </div>
       {day ? canExile(game, p) && <Button icon={Footprints} onClick={() => open('exile', p)}>Exilio</Button> :
         <div className="actions">
-          <Button icon={Eye} onClick={() => reveal({
-            title: TEAMS[p.team], lines: [roleName(p.role), ...p.team === 'evil' ?
-              game.seats.filter(s => isDemon(s) && (s.alive || s.feignsDeath)).map(s => 'Demonio · ' + s.name) : []],
-          })}>Mostrar</Button>
+          <Button icon={Eye} onClick={() => reveal(travellerCard(game, p))}>Mostrar</Button>
           <Button icon={LogOut} onClick={() => open('leave', p)}>Retirar</Button>
         </div>}
     </div>)}

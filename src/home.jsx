@@ -22,12 +22,15 @@ function Shortcut({ title, description, art, onClick }) {
   </button>;
 }
 
-export function Home({ book, active, selectedSession, onRoster, onOpen, onNew, onHistory, screen, navigate, onGuide, openInstall, offline }) {
+export function Home({ book, active, selectedSession, onRoster, onOpen, onNew, onHistory, onExport, screen, navigate, onGuide, openInstall, offline }) {
   const session = book.sessions.find(entry => entry.id === selectedSession);
   const selectedScript = getScript(book);
   const past = [...book.games].reverse().filter(game => ['completed', 'abandoned'].includes(game.status));
   if (screen === 'records') return <section className="page-block">
-    <div className="page-title"><div><h1>Historial de partidas</h1><p>Consulta y corrige los registros de tus sesiones.</p></div></div>
+    <div className="page-title">
+      <div><h1>Historial de partidas</h1><p>Consulta y corrige los registros de tus sesiones.</p></div>
+      <Button icon={Download} onClick={onExport}>Exportar todos los datos</Button>
+    </div>
     {past.length ? <div className="records panel">
       {past.map(game => <button className="list-row" key={game.id} onClick={() => onHistory(game.id)}>
         <CalendarDays size={19} /><span><strong>{gameLabel(game)} · {game.script}</strong><small>{formatDate(book.sessions.find(s => s.id === game.sessionId).date)} · {game.seats.length} asientos</small></span>

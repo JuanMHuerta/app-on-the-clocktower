@@ -2,6 +2,7 @@ import { createContext, useContext, useRef, useState } from 'react';
 import { Check, ChevronDown, RotateCcw, RotateCw, Skull } from 'lucide-react';
 import { roleName, roleType, ROLES } from './content.js';
 import { RoleIcon } from './ui.jsx';
+import { NightArrows, nightLinks } from './night-arrows.jsx';
 
 // Keep enough room between adjacent touch targets even on a 320px phone.
 // Walk clockwise from the top, widening the ends of the oval for larger groups.
@@ -46,7 +47,7 @@ function seatBelow(event) {
   return el?.parentElement === event.currentTarget.parentElement ? el?.dataset.seat : null;
 }
 
-export function TableCircle({ seats, onPick, onMove, selected = [], actor, allowed, label, roles = false, numberSelection = false, children, marker, badges }) {
+export function TableCircle({ seats, onPick, onMove, selected = [], actor, allowed, label, roles = false, numberSelection = false, children, marker, badges, links }) {
   const offset = useContext(Rotation);
   const gesture = useRef(null);
   const [drag, setDrag] = useState(null);
@@ -81,6 +82,7 @@ export function TableCircle({ seats, onPick, onMove, selected = [], actor, allow
   return <div className={`circle-wrap ${roles ? 'with-roles' : ''}`} role="group" aria-label={label || 'Mesa en sentido horario'}>
     <div className={`circle ${seats.length >= 11 ? "dense" : ""}`} style={{ '--min-size': `${Math.max(282, rows * tileHeight + (roles ? 22 : 10))}px` }}>
       <div className="dial" aria-hidden="true" />
+      {!!links?.length && <NightArrows seats={seats} links={links} offset={offset} />}
       <div className="dial-center">{children}</div>
       {seats.map((seat, i) => {
         const [x, y] = coords[(i + offset) % seats.length];
@@ -114,6 +116,14 @@ export function TableCircle({ seats, onPick, onMove, selected = [], actor, allow
       })}
     </div>
   </div>;
+}
+
+export function RecordedNightTable({ seats, actor, source = actor, input }) {
+  if (!input.targets?.length) return null;
+  return <TableCircle seats={seats} actor={actor} selected={input.targets}
+    links={nightLinks(source, input.targets, input.redirect)} label="Objetivos registrados">
+    <small>Elección registrada</small>
+  </TableCircle>;
 }
 
 export function RoleCard({ role, selected, showType = true, children, className = '', label, ...props }) {

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, ArrowDownLeft, Check, CircleDot, Crosshair, Ghost, Minus, Moon, NotebookPen, Plus, Skull, Swords, Vote, LockKeyhole, Undo2 } from 'lucide-react';
 import { TravellerPanel } from './traveller-view.jsx';
 import { DayPowers } from './day-powers.jsx';
-import { ballotOptions, countBallot, narrator, presiding, voteWeight } from './ballots.js';
+import { ballotOptions, bishopNeedsNomination, countBallot, narrator, presiding, voteWeight } from './ballots.js';
 import { roleName, rolesFor } from './content.js';
 import { amendEvent, phaseLabel, nameOf } from './model.js';
 import { activeRole, canSurviveExecution, protection, effectLabels, event, execute, executions, findSeat, impaired, kill, nominate, nominationOptions, nominationWarnings, pendingVoteProblems, recordVote, voteStats, playersAlive, scenes, slay, voteStanding } from './rules.js';
@@ -297,6 +297,8 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
   }
   return <>
     {bishop && <p className="inline-note">Obispo en juego. Nomina el narrador.</p>}
+    {!onPrivate && bishopNeedsNomination(game) &&
+      <p className="inline-note">Falta nominar a alguien de la alineación opuesta al Obispo.</p>}
     {extra && <p className="inline-note">Nominación adicional del Carnicero. Basta con alcanzar el mínimo actual.</p>}
     {interruption && !extra && <div className="notice warning" role="status"><Swords size={18} aria-hidden="true" />
       <div><strong>{nameOf(game, interruption.player)} {interruption.survived ? 'sobrevivió a la ejecución.' : 'murió en la ejecución.'}</strong><div>La nominación se interrumpió.</div></div>

@@ -2,7 +2,7 @@ import { ROLES, roleName, rolesFor } from './content.js';
 import { isTraveller } from './scripts.js';
 import {
   activeRole, changeRole, event, executions, findSeat, guarded, hasAbility, impaired, impairmentCauses,
-  isDemon, mark, neighbors, playersAlive, protectedBy, removeSource, residentsAlive, works,
+  isDemon, mark, neighbors, opposingTwin, playersAlive, protectedBy, removeSource, residentsAlive, works,
 } from './state.js';
 
 export const opposing = team => team === 'evil' ? 'good' : 'evil';
@@ -102,7 +102,7 @@ export function attack(game, actor, target, options = {}) {
     victim = findSeat(game, options.redirect);
     if (!victim?.alive || guarded(game, victim)) return ['El ataque redirigido no causó una muerte.'];
   }
-  const cause = actor === target && !redirected ? 'selfAttack' : 'attack';
+  const cause = actor === victim.id ? 'selfAttack' : 'attack';
   const successors = cause === 'selfAttack' ? successorOptions(game, actor) : [];
   if (successors.length && !successors.includes(options.successor)) {
     if (successors.length > 1) throw new Error('Elige quién hereda al Diablillo antes de registrar el ataque.');
@@ -127,7 +127,8 @@ export function execute(game, player, survives = false, reason = 'vote') {
   if (!seat || isTraveller(seat) && reason !== 'scapegoat') throw new Error('Elige un residente de la mesa.');
   if (survives && !canSurviveExecution(game)) throw new Error('Ningún personaje de este guion puede sobrevivir a la ejecución.');
   const twin = activeRole(game, 'evil_twin');
-  const goodTwin = seat.team === 'good' && (twin?.link === player || twin === seat && twin.link);
+  const paired = opposingTwin(game, twin);
+  const goodTwin = seat.team === 'good' && paired && (paired === seat || twin === seat);
   const fear = game.effects.find(e => e.kind === 'fearmonger' && e.target === player && works(game, findSeat(game, e.source), 'fearmonger'));
   const nomination = game.events.findLast(e => e.type === 'nomination' && e.round === game.round && e.to === player);
   const record = event(game, 'execution', { player, survived: seat.alive ? false : null, reason, team: seat.team });
@@ -163,7 +164,7 @@ export function apparentWin(game, endOfDay = false) {
   const alive = residentsAlive(game);
   const demons = alive.filter(isDemon);
   const twin = activeRole(game, 'evil_twin');
-  const bothTwins = twin && findSeat(game, twin.link)?.alive;
+  const bothTwins = opposingTwin(game, twin)?.alive;
   const dusk = game.phase === 'day' && endOfDay;
   const executed = executions(game);
   if (game.verdict) return endHint(game, game.verdict.team, game.verdict.reason);
@@ -185,7 +186,7 @@ export function apparentWin(game, endOfDay = false) {
   const saint = game.events.findLast(entry => entry.type === 'death' && entry.cause === 'execution' &&
     entry.round === game.round && (entry.role === 'saint' || entry.gained === 'saint') && entry.impairedAtDeath === false);
   if (saint?.teamAtDeath) return endHint(game, opposing(saint.teamAtDeath), 'El Santo murió en una ejecución con su habilidad activa');
-  if (demons.length && alive.length <= 2) return endHint(game, 'evil', 'Quedan dos residentes vivos o menos');
+  if ((demons.length || bothTwins) && alive.length <= 2) return endHint(game, 'evil', 'Quedan dos residentes vivos o menos');
   if (dusk && !executed.length) {
     if (activeRole(game, 'vortox')) return endHint(game, 'evil', 'Terminó el día sin ejecución con Vortox activo');
     const mayor = activeRole(game, 'mayor');

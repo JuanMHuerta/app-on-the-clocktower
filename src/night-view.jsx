@@ -4,9 +4,11 @@ import { useEffect, useState } from 'react';
 import { ArrowDown, Check, ChevronDown, CircleHelp, Dices, Eye, ListOrdered, Moon, Plus, Repeat2, SkipForward, Sunrise, X } from 'lucide-react';
 import { rolesFor, roleName, roleType, ROLES, SPECIAL, TEAMS } from './content.js';
 import { nameOf, phaseLabel } from './model.js';
-import { basicSteps, bluffsFor, deathFor, event, effectLabels, findSeat, guarded, impairmentCauses, infoKinds, information, nightSteps, pairTypes, registersAs, resolveNight, successorOptions, targetsFor, works } from './rules.js';
+import { basicSteps, bluffsFor, deathFor, event, effectLabels, findSeat, guarded, impairmentCauses, impToymaker, infoKinds, information, nightSteps, pairTypes, previousExecutionDeath, registersAs, resolveNight, successorOptions, targetsFor, works } from './rules.js';
+import { neighbors } from './state.js';
 import { Badge, Button, Field, Modal, RoleIcon, SeatSelect, Warnings } from './ui.jsx';
-import { TableCircle, Bluffs, RoleCard } from './table.jsx';
+import { TableCircle, Bluffs, RecordedNightTable, RoleCard } from './table.jsx';
+import { nightLinks } from './night-arrows.jsx';
 import { plannedInformation, suggestedBluffs } from './setup.js';
 
 import { usePending } from './pending.js';
@@ -118,6 +120,7 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
     ...plan,
   });
   const actor = findSeat(game, step.actor);
+  const toymaker = step.kind === 'imp' ? impToymaker(game) : null;
   const isInfo = infoKinds.includes(step.kind);
   const pair = pairKinds.includes(step.kind);
   const playerChooses = needsTarget.includes(step.kind);
@@ -137,7 +140,11 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
     pool?.choices.find(option => Object.is(option.value, draft.answer)) ?? (usingPlan ? null : onlyChoice);
   const target = findSeat(game, targets[0]);
   const canRedirect = step.kind === 'imp' && works(game, actor, 'imp') && works(game, target, 'mayor') && !guarded(game, target);
-  const successors = step.kind === 'imp' && target?.id === actor?.id && works(game, actor, 'imp') && !guarded(game, actor) ?
+  const referenceTargets = step.kind === 'empath' ? neighbors(game, step.actor).map(seat => seat.id) :
+    step.kind === 'undertaker' ? [previousExecutionDeath(game)?.player].filter(Boolean) : [];
+  const referenceLabel = step.kind === 'empath' ? 'Vecinos vivos' : 'Muerte por ejecución';
+  const attackVictim = canRedirect && draft.redirect ? draft.redirect : target?.id;
+  const successors = step.kind === 'imp' && attackVictim === actor?.id && works(game, actor, 'imp') && !guarded(game, actor) ?
     successorOptions(game, actor.id) : [];
   const bluffs = bluffsFor(game);
   const validBluffs = demonInfo ? [...new Set(draft.bluffs.filter(id => bluffs.includes(id)))] : [];
@@ -184,8 +191,8 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
     return null;
   }
 
-  function record(status) {
-    const input = status === 'recorded' ? {
+  function record(status, pass = false) {
+    const input = pass ? { targets: [], pass: true } : status === 'recorded' ? {
       targets: choice?.value === 0 ? [] : targets, bluffs: validBluffs, note: draft.notes.trim(), abnormal: !!draft.abnormal, override: draft.override.trim() || null,
       answer: choice?.value ?? null, answerStatus: choice?.status ?? null,
       successor: draft.successor, redirect: canRedirect ? draft.redirect : '',
@@ -234,11 +241,13 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
   return <section className="panel content-panel step-panel">
     <div className="step-title">
       {!playerChooses && <RoleIcon role={minionInfo ? 'spy' : demonInfo ? 'imp' : step.kind} size={24} />}
-      <div><div className="section-label">{playerChooses ? 'Despierta' : wake.length ? `Despierta · ${name(step)}` : 'Paso nocturno'}</div>
+      <div><div className="section-label">{toymaker === 'required' && !entry ? 'Juguetero' :
+        playerChooses ? 'Despierta' : wake.length ? `Despierta · ${name(step)}` : 'Paso nocturno'}</div>
         <h2>{wake.length ? wake.map(seat => seat.name).join(' · ') : name(step)}</h2></div>
       {entry && <Badge tone={saved ? 'green' : 'warning'}>{saved ? 'Registrado' : 'Omitido'}</Badge>}
     </div>
     {saved ? <div className="recorded">
+      <RecordedNightTable seats={tableSeats} actor={step.actor} input={entry.input} />
       {!!entry.input.targets?.length && <p>Elección · {entry.input.targets.map(id => nameOf(game, id)).join(', ')}</p>}
       {entry.input.answer != null && <p>Respuesta · {answerLabel(entry.input.answer)}</p>}
       {!!entry.input.bluffs?.length && <p>Coartadas · {entry.input.bluffs.map(roleName).join(', ')}</p>}
@@ -246,7 +255,10 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
       {entry.input.note && <p>{entry.input.note}</p>}
       {game.events.findLast(value => value.type === 'nightAction' && value.step.id === step.id && value.round === game.round)?.changes.map(text => <p key={text}>{text}</p>)}
       <div className="actions"><Button onClick={previous}>Anterior</Button><Button icon={ArrowDown} onClick={next}>Siguiente</Button></div>
-    </div> : <>
+    </div> : toymaker === 'required' ? <>
+      <p>El Diablillo se queda dormido. Debe pasar esta noche sin atacar por el Juguetero.</p>
+      <Button variant="primary" icon={Check} onClick={() => record('recorded', true)}>Registrar noche sin ataque</Button>
+    </> : <>
       <Warnings items={warnings} />
       {plan && <div className="split-heading">
         <p>Bolsa · {plan.answer === 0 ? '0 forasteros' : [roleName(plan.answer), ...plan.targets.map(id => nameOf(game, id))].join(' · ')}</p>
@@ -268,6 +280,7 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
           {playerChooses && <Button icon={Eye} onClick={showPlayerChoices}>Pasar al jugador</Button>}
         </div>
         <TableCircle seats={tableSeats} actor={step.actor} selected={targets} onPick={pick}
+          links={nightLinks(step.actor, targets, canRedirect ? draft.redirect : null)}
           allowed={seats.map(seat => seat.id)} label="Elegir objetivos">
           <small>{targets.length}/{targetCount}</small>
           <strong>{targets.length ? targets.map(id => nameOf(game, id)).join(' · ') : 'Elige'}</strong>
@@ -277,8 +290,13 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
           <TargetDetails game={game} targets={targets} pairType={pairTypes[step.kind]} choice={choice} />
         </details>}
       </>}
+      {!!referenceTargets.length && <TableCircle seats={game.seats} actor={step.actor} label={referenceLabel}
+        links={nightLinks(step.actor, referenceTargets)}>
+        <small>{referenceLabel}</small>
+        <strong>{referenceTargets.map(id => nameOf(game, id)).join(' · ')}</strong>
+      </TableCircle>}
       {canRedirect && <Field label="Redirigir la muerte del Alcalde"><SeatSelect seats={game.seats.filter(seat => seat.id !== target.id)}
-        value={draft.redirect} onChange={redirect => update({ redirect })} blank="Permitir la muerte del Alcalde" /></Field>}
+        value={draft.redirect} onChange={redirect => update({ redirect, successor: '' })} blank="Permitir la muerte del Alcalde" /></Field>}
       {successors.length > 0 && <Field label="Nuevo Diablillo">
         <SeatSelect seats={game.seats.filter(seat => successors.includes(seat.id))} blank={successors.length === 1 ? `Automático · ${nameOf(game, successors[0])}` : 'Elige a quien hereda'}
           value={draft.successor} onChange={successor => update({ successor })} />
@@ -309,6 +327,7 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
           {warnings.length ? 'Registrar con avisos' : 'Siguiente'}
         </Button>
       </div>
+      {toymaker === 'optional' && <Button onClick={() => record('recorded', true)}>El Diablillo decide no atacar</Button>}
     </>}
   </section>;
 }

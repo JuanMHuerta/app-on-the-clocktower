@@ -1,10 +1,19 @@
 import { ROLES } from './content.js';
-import { event, findSeat, isDemon, playersAlive, protectedBy, registersAs, works } from './state.js';
-import { isTraveller } from './scripts.js';
+import { event, findSeat, isDemon, playersAlive, protectedBy, registersAs, scenes, works } from './state.js';
+import { allowsDeadNominees, isTraveller } from './scripts.js';
 
 export const narrator = { id: 'storyteller', name: 'Narrador', alive: true };
 export const presiding = game => game.seats.find(p => p.role === 'bishop' && p.alive);
 export const specialVoters = game => game.seats.some(p => p.alive && p.role === 'voudon');
+
+export function bishopNeedsNomination(game) {
+  const bishop = presiding(game);
+  if (!works(game, bishop, 'bishop')) return false;
+  const opposite = team => team && team !== bishop.team;
+  const canNominate = game.seats.some(p => !isTraveller(p) && opposite(p.team) && (p.alive || allowsDeadNominees(game)));
+  return canNominate && !scenes(game).some(e => e.type === 'nomination' && e.from === narrator.id &&
+    opposite(e.nomineeTeam ?? findSeat(game, e.to)?.team));
+}
 
 export function ballotOptions(game) {
   if (specialVoters(game)) return game.seats.filter(p => p.role === 'voudon' || !p.alive);

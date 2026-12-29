@@ -1,6 +1,6 @@
 import { FIRST, LATER, ROLES, SCRIPT_FIRST, SCRIPT_LATER, START_INFO } from './content.js';
 import { isTraveller } from './scripts.js';
-import { activeRole, effectsOn, findSeat, isActive, isDemon, lastDay, playersAlive, scenes, unique } from './state.js';
+import { activeRole, effectsOn, findSeat, isActive, isDemon, lastDay, opposingTwin, playersAlive, scenes, unique } from './state.js';
 
 export function deathFor(game, id) {
   return scenes(game).findLast(event => event.type === 'death' && event.player === id);
@@ -72,7 +72,7 @@ export function nightSteps(game) {
   const day = lastDay(game);
   const steps = [];
   function add(kind, actor = null, extra = {}) {
-    const id = [kind, actor].filter(Boolean).join('/');
+    const id = extra.id ?? [kind, actor].filter(Boolean).join('/');
     if (!steps.some(step => step.id === id)) steps.push({ id, kind, actor, ...extra });
   }
   if (initial && demonInfoEnabled(game)) {
@@ -95,6 +95,19 @@ export function nightSteps(game) {
     if (seat.notice?.round === game.round) add(seat.notice.kind, seat.id, { title: seat.notice.title });
     for (const kind of atNight(seat)) {
       if (kind === 'scarlet_woman') continue;
+      if (kind === 'evil_twin') {
+        const first = startRound(seat, kind) === game.round;
+        if (isActive(game, seat) && (first || !opposingTwin(game, seat))) {
+          const completed = Object.values(game.nightActions).filter(e => e.step.kind === kind && e.step.actor === seat.id);
+          const last = completed.at(-1);
+          if (!last) add(kind, seat.id);
+          else if (!opposingTwin(game, seat) && last.status === 'recorded' &&
+            findSeat(game, last.input.targets?.[0])?.team === seat.team) {
+            add(kind, seat.id, { id: `${kind}/${seat.id}/${completed.length + 1}` });
+          }
+        }
+        continue;
+      }
       if (!order.includes(kind) && !(firstOnly.includes(kind) && startRound(seat, kind) === game.round) &&
           !(deathPowers.includes(kind) && !seat.alive) && !(kind === 'grandmother' && startRound(seat, kind) === game.round)) continue;
       if (!shouldWake(game, seat, kind, day)) continue;

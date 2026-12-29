@@ -10,7 +10,8 @@ import { clueWarnings, nightAnswer } from './night-answers.js';
 import { answerText, nightCards } from './night-cards.js';
 import { replacementOptions, taskProblem } from './powers.js';
 import { suggestedBluffs } from './setup.js';
-import { Bluffs, RolePicker, TableCircle } from './table.jsx';
+import { Bluffs, RecordedNightTable, RolePicker, TableCircle } from './table.jsx';
+import { nightLinks } from './night-arrows.jsx';
 import { Badge, Button, Field, RoleIcon, SeatSelect, Warnings } from './ui.jsx';
 
 function TaskField({ game, field, value, change }) {
@@ -145,6 +146,8 @@ export function PowerStep({ game, step, change, reveal, next, previous, onRecord
       {entry && <Badge tone={saved ? 'green' : 'warning'}>{saved ? 'Registrado' : 'Omitido'}</Badge>}
     </div>
     {saved ? <div className="recorded">
+      <RecordedNightTable seats={task.player ? names : game.seats} actor={step.actor}
+        source={nightTask(game, step, entry.input).picker?.id} input={entry.input} />
       {[...actionSummary(game, entry.input), ...results?.changes ?? []].map((text, i) => <p key={i}>{text}</p>)}
       <div className="actions"><Button onClick={previous}>Anterior</Button><Button icon={ArrowDown} onClick={next}>Siguiente</Button></div>
     </div> : <>
@@ -167,6 +170,7 @@ export function PowerStep({ game, step, change, reveal, next, previous, onRecord
           <h3>{task.label}</h3>{canPass && <Button icon={Eye} onClick={ask}>Pasar al jugador</Button>}
         </div>
         <TableCircle seats={task.player ? names : game.seats} actor={step.actor}
+          links={nightLinks(task.picker?.id ?? step.actor, targets, input.redirect)}
           selected={targets} numberSelection={count > 1} onPick={pick} allowed={task.seats.map(p => p.id)} label="Elegir objetivos">
           <small>{targets.length}/{count}</small>
           <strong>{chosen.map(p => p.name).join(' · ') || 'Elige'}</strong>
