@@ -3,7 +3,7 @@ import { newId } from './id.js';
 import { allowsDeadNominees, applyScript, getScript, isTraveller } from './scripts.js';
 import { ROLES, rolesFor, SNAPSHOT } from './content.js';
 import { assignment, completeBag, reconcileSetup, setupWarnings } from './setup.js';
-import { ballotProblems, event, findSeat, kill, mark, revive, setRole, setTeam } from './rules.js';
+import { ballotProblems, event, findSeat, kill, mark, revive, setRole, setTeam, tableSnapshot } from './rules.js';
 
 export const emptyBook = () => ({ version: 1, revision: 0, people: [], sessions: [], games: [], scripts: [], preferredScript: 'tb' });
 export const nameOf = (game, id) => id === 'storyteller' ? 'Narrador' : findSeat(game, id)?.name ?? game.departed?.find(p => p.id === id)?.name ?? 'Sin registrar';
@@ -20,20 +20,27 @@ export function newSeat(person) {
   };
 }
 
-export function createGame(book, sessionId, scriptId) {
+export function lastLineup(book, session) {
+  const last = book.games.findLast(game => game.sessionId === session.id);
+  return last?.seats.filter(seat => !isTraveller(seat) && session.people.includes(seat.id)).map(seat => seat.id) ?? [];
+}
+
+export function createGame(book, sessionId, scriptId, selected) {
   if (book.games.some(game => ['setup', 'active'].includes(game.status))) {
     throw new Error('Termina o abandona la partida en curso antes de crear otra.');
   }
   const session = book.sessions.find(entry => entry.id === sessionId);
   if (!session) throw new Error('Elige una sesión.');
   const previous = book.games.filter(game => game.sessionId === sessionId);
-  const order = previous.at(-1)?.seats.filter(seat => !isTraveller(seat)).map(seat => seat.id).filter(id => session.people.includes(id)) ?? [];
-  order.push(...session.people.filter(id => !order.includes(id)));
+  const roster = selected ?? session.people;
+  const order = lastLineup(book, session).filter(id => roster.includes(id));
+  order.push(...roster.filter(id => !order.includes(id)));
+  const last = previous.at(-1);
   const game = {
-    id: newId(), number: previous.length + 1, sessionId, snapshot: SNAPSHOT,
+    id: newId(), number: previous.length + 1, sessionId, sessionDate: session.date, snapshot: SNAPSHOT,
     createdAt: new Date().toISOString(), endedAt: null, status: 'setup', phase: 'night', round: 1, outcome: null,
     seats: order.map(id => newSeat(book.people.find(person => person.id === id))),
-    rotation: 0,
+    rotation: (last?.rotation ?? 0) % (order.length || 1),
     events: [], log: [], effects: [], extraSteps: [], nightActions: {}, dismissedWin: null, notes: '',
   };
   applyScript(game, getScript(book, scriptId));
@@ -68,14 +75,14 @@ export function startGame(game) {
     const drunk = idiots[Math.floor(Math.random() * idiots.length)];
     mark(game, drunk.id, 'village_idiot', drunk.id, { permanent: true, independent: true });
   }
-  event(game, 'start', { bag: copy(game.setup.bag), roles: game.seats.map(({ id, role, believed, team }) => ({ id, role, believed, team })) });
+  event(game, 'start', { ...tableSnapshot(game), setup: copy(game.setup), bag: copy(game.setup.bag) });
 }
 
-export function closeGame(game, status, team = null) {
+export function closeGame(game, status, team = null, reason = '') {
   game.status = status;
   game.outcome = team;
   game.endedAt = new Date().toISOString();
-  event(game, 'outcome', { status, team });
+  event(game, 'outcome', { ...tableSnapshot(game), status, team, reason: reason.trim() });
 }
 
 export function publishTable(game) {
@@ -110,7 +117,7 @@ export function publicDayOf(game) {
     events: game.events.filter(e => e.phase === 'day' && e.round === game.round &&
       ['nomination', 'execution', 'exile'].includes(e.type)).map(e => Object.fromEntries(
         ['id', 'phase', 'round', 'type', 'from', 'to', 'triggered', 'votes', 'threshold', 'livingIds',
-          'voteCapacity', 'ghostVoters', 'player', 'survived', 'riot', 'butcher', 'pardoned', 'publicDeaths'].map(key => [key, e[key]]))),
+          'voteCapacity', 'maxVotes', 'votesSkipped', 'ghostVoters', 'player', 'survived', 'riot', 'butcher', 'pardoned', 'publicDeaths'].map(key => [key, e[key]]))),
   };
 }
 
@@ -140,17 +147,20 @@ export function amendEvent(game, id, fields) {
     const [problem] = ballotProblems(game, { ...entry, ...fields }, entry);
     if (problem) throw new Error(problem);
     if (fields.from && fields.from !== entry.from) {
-      fields = { ...fields, minionNominated: registration(game, findSeat(game, fields.from), 'minion') };
+      fields = { ...fields, fromRole: undefined, minionNominated: registration(game, findSeat(game, fields.from), 'minion') };
     }
-    if (fields.to && fields.to !== entry.to) delete entry.nomineeTeam;
+    if (fields.to && fields.to !== entry.to) fields = { ...fields, toRole: undefined, nomineeTeam: undefined };
     if ('votes' in fields && fields.votes !== entry.votes) {
       // A corrected total alone no longer proves which people voted.
-      fields = { ...fields };
+      fields = { ...fields, votesSkipped: false, votedAt: fields.votes == null ? null : entry.votedAt ?? new Date().toISOString() };
       for (const key of ['voterIds', 'demonVoted', 'evilOnly']) {
         delete entry[key];
         delete fields[key];
       }
     }
+  }
+  if (entry.type === 'execution' && fields.player && fields.player !== entry.player) {
+    fields = { ...fields, role: undefined, team: undefined, nominationId: undefined };
   }
   if (entry.type === 'execution' && fields.survived && !entry.survived) throw new Error('La ejecución no permite supervivencia.');
   Object.assign(entry, fields);

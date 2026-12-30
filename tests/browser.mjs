@@ -74,6 +74,23 @@ async function noSecretDom(page, extra = []) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
 
+async function openBook(page, book) {
+  await page.goto(url);
+  await visible(button(page, 'Nueva partida'));
+  await page.evaluate(localBook => new Promise((resolve, reject) => {
+    const request = indexedDB.open('la-vigilia', 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('registro', 'readwrite');
+      tx.objectStore('registro').put(localBook, 'grimorio');
+      tx.onabort = () => reject(tx.error);
+      tx.oncomplete = () => { db.close(); resolve(); };
+    };
+  }), book);
+  await page.reload();
+}
+
 test('FA-E-08 Toymaker directs the Storyteller to record a required missed Imp attack', async () => {
   const context = await browser.newContext({ viewport: phone, ...touch });
   try {
@@ -84,20 +101,7 @@ test('FA-E-08 Toymaker directs the Storyteller to record a required missed Imp a
     kill(game, seat('monk').id, 'manual');
     night();
     const page = await context.newPage();
-    await page.goto(url);
-    await visible(button(page, 'Nueva partida'));
-    await page.evaluate(localBook => new Promise((resolve, reject) => {
-      const request = indexedDB.open('la-vigilia', 1);
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        const db = request.result;
-        const tx = db.transaction('registro', 'readwrite');
-        tx.objectStore('registro').put(localBook, 'grimorio');
-        tx.onabort = () => reject(tx.error);
-        tx.oncomplete = () => { db.close(); resolve(); };
-      };
-    }), book);
-    await page.reload();
+    await openBook(page, book);
     await unlock(page);
     await visible(heading(page, 'Juguetero'));
     await click(page, 'Siguiente');
@@ -641,7 +645,7 @@ test('Phone ballots preserve orientation, reject dead players, spend one ghost t
     await click(page, 'Bea');
     const total = page.getByLabel('Total de votos', { exact: true });
     await total.fill('5');
-    assert.ok(await button(page, 'Registrar votos').isDisabled());
+    assert.ok(await button(page, 'Registrar votos').isEnabled());
     await click(page.locator('.ballot-ghosts'), 'Ciro');
     assert.ok(await button(page, 'Registrar votos').isEnabled());
     await total.fill('3');
@@ -1324,4 +1328,75 @@ test('Bulk seating, drag, night shortcuts, manual reveals and private ballots wo
   await visible(text(page, '3 votos'));
   await noSecretDom(page, [...roles, 'Votaron · Bea, Dani, Eva', 'Acuerdo privado', 'Solo para el narrador']);
   assert.deepEqual(errors, []);
+});
+
+
+test('External nominations, manual execution, undo and another game with the same group', async () => {
+  const page = await browser.newPage({ viewport: { width: 1366, height: 845 } });
+  page.setDefaultTimeout(4000);
+  try {
+    const { book, next } = quizTable('tb', ['imp', 'spy', 'chef', 'monk', 'soldier']);
+    book.sessions[0].date = '2026-12-25';
+    next();
+    await openBook(page, book);
+    await click(page, 'Ejecución manual');
+    await select(page, 'Persona ejecutada', 'p2');
+    await click(page, 'Registrar ejecución');
+    await visible(text(page, 'Registró ejecución. Jugador 3 murió.'));
+    assert.equal(await page.locator('.nomination-row').count(), 0);
+    await click(page, 'Deshacer');
+    await click(page, 'Deshacer acción');
+    await click(page, 'Abrir nominaciones');
+    await click(page, 'Jugador 1');
+    await click(page, 'Jugador 2');
+    await click(page, 'Omitir recuento');
+    await page.getByLabel('Solo registrar nominaciones').check();
+    await click(page, 'Jugador 2');
+    await click(page, 'Jugador 3');
+    await click(page, 'Jugador 3');
+    await click(page, 'Jugador 4');
+    await visible(page.locator('.nomination-row').nth(2));
+    assert.equal(await page.locator('.nomination-row').filter({ hasText: 'Recuento externo' }).count(), 3);
+    assert.equal(await button(page, 'Registrar votos').count(), 0);
+    await click(page, 'Ocultar grimorio');
+    await page.reload();
+    await visible(button(page, 'Ejecución manual'));
+    await noSecretDom(page, ['Espía', 'Monje']);
+    await click(page, 'Cerrar el día');
+    assert.equal(await page.getByText(/total de votos pendiente/).count(), 0);
+    await click(page, 'Volver');
+    await click(page, 'Ejecución manual');
+    await select(page, 'Persona ejecutada', 'p3');
+    await click(page, 'Registrar ejecución');
+    await visible(text(page, 'Registró ejecución. Jugador 4 murió.'));
+    await click(page, 'Terminar partida');
+    await click(page, 'Confirmar cierre');
+    await click(page, 'Otra partida en esta sesión');
+    await page.getByLabel('Jugador 4', { exact: true }).uncheck();
+    await addPlayer(page, 'Nueva');
+    await click(page, 'Crear partida');
+    await visible(heading(page, 'Preparar la mesa'));
+    assert.equal(await button(page, 'Jugador 4').count(), 0);
+    await click(page, 'Jugador 1');
+    await click(page, 'Nueva');
+    await visible(page.locator('.place').first().filter({ hasText: 'Nueva' }));
+    await click(page, 'Abandonar preparación');
+    await click(page, 'Confirmar cierre');
+    await click(page, 'Otra partida en esta sesión');
+    assert.equal(await page.getByLabel('Jugador 4', { exact: true }).isChecked(), false);
+    await click(page, 'Todo el grupo · 6');
+    assert.equal(await page.getByLabel('Jugador 4', { exact: true }).isChecked(), true);
+    await noHorizontalScroll(page);
+    await click(page, 'Cancelar');
+    await click(page, 'Inicio');
+    await click(page.locator('.home-grid'), 'Sesiones');
+    await click(page, 'Exportar sesión');
+    const download = page.waitForEvent('download');
+    await click(page, 'Descargar ZIP');
+    assert.match((await download).suggestedFilename(), /^clocktower-sesion-.*\.zip$/);
+    await text(page, 'Historial de la sesión · 2').click();
+    assert.equal(await page.locator('.list-row').count(), 2);
+  } finally {
+    await page.close();
+  }
 });

@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Check, Download, History, Moon, Pencil, Sun } from 'lucide-react';
+import { Check, Download, History, Moon, Pencil, Plus, Sun } from 'lucide-react';
 import { gameCharacters } from './scripts.js';
 import { catalogIds, ROLES, roleName, TEAMS } from './content.js';
-import { nominationOptions } from './rules.js';
+import { ballotLimit, nominationOptions } from './rules.js';
 import { answerLabel } from './night-view.jsx';
 import { amendEvent, gameLabel, nameOf, statusLabel } from './model.js';
 import { Badge, Button, Field, Modal, SeatSelect } from './ui.jsx';
@@ -20,7 +20,9 @@ function summary(game, entry) {
   switch (entry.type) {
     case 'start': return 'Inicio y fichas asignadas';
     case 'phase': return entry.phase === 'day' ? 'Amanecer' : 'Anochecer';
-    case 'nomination': return `${from} nominó a ${to} · ${entry.votes ?? 'total pendiente'}`;
+    case 'ghostVote': return `Voto fantasma de ${player} · ${entry.ghost === 'used' ? 'usado' : 'disponible'}`;
+    case 'nominationsOpened': return 'Se abrieron las nominaciones';
+    case 'nomination': return `${from} nominó a ${to} · ${entry.votes ?? (entry.triggered ? 'interrumpida' : entry.votesSkipped ? 'recuento externo' : 'total pendiente')}`;
     case 'death': return `${entry.simulated ? 'Aparentó morir' : 'Murió'} ${player} · ${causes[entry.cause] ?? ROLES[entry.cause]?.name ?? 'causa pendiente'}`;
     case 'survival': return player + ' sobrevivió · ' + (ROLES[entry.savedBy]?.name ?? entry.savedBy);
     case 'ability': return roleName(entry.kind) + (entry.player ? ' · ' + player : '');
@@ -28,7 +30,7 @@ function summary(game, entry) {
     case 'departure': return player + ' se retiró de la mesa';
     case 'alignment': return player + ' ahora pertenece al ' + TEAMS[entry.team];
     case 'exile': return 'Exilio de ' + player + ' · ' + entry.support + ' apoyos';
-    case 'execution': return `Ejecución de ${player}${entry.survived === true ? ' · sobrevivió' : ''}`;
+    case 'execution': return `Ejecución de ${player}${entry.reason === 'manual' ? ' · manual' : ''}${entry.survived === true ? ' · sobrevivió' : ''}`;
     case 'slayer': return `Disparo de ${from} a ${to}`;
     case 'revival': return `Volvió a la vida ${player}`;
     case 'roleChange': return `${player} recibió ${roleName(entry.role)}`;
@@ -42,6 +44,7 @@ function summary(game, entry) {
 }
 
 function eventDetails(game, entry) {
+  if (entry.type === 'outcome') return entry.reason;
   if (entry.type === 'ability') return [
     entry.targets?.map(id => nameOf(game, id)).join(', '),
     entry.guesses?.map(g => nameOf(game, g.target) + ' · ' + roleName(g.role)).join(', '),
@@ -69,7 +72,7 @@ function eventDetails(game, entry) {
   return entry.note;
 }
 
-export function HistoryView({ game, change, onExport }) {
+export function HistoryView({ game, change, onExport, onNext }) {
   const closed = ['completed', 'abandoned'].includes(game.status);
   const [tab, setTab] = useState(closed ? 'statistics' : 'events');
   const [selected, setSelected] = useState(null);
@@ -80,6 +83,7 @@ export function HistoryView({ game, change, onExport }) {
       <div className="actions">
         {closed && <Badge tone={game.outcome ?? ''}>{game.outcome ? `Victoria del ${TEAMS[game.outcome].toLowerCase()}` : 'Resultado sin registrar'}</Badge>}
         <Button icon={Download} onClick={onExport}>Exportar partida</Button>
+        {closed && onNext && <Button variant="primary" icon={Plus} onClick={onNext}>Otra partida en esta sesión</Button>}
       </div>
     </div>
     <div className="step-tabs">
@@ -190,7 +194,7 @@ function EventEditor({ entry, game, close, change }) {
       {entry.player && <Field label="Persona"><SeatSelect seats={game.seats} value={draft.player} required onChange={id => set('player', id)} /></Field>}
       {entry.type === 'nomination' && !entry.triggered && <Field label="Total de votos">
         <input type="number" inputMode="numeric" min={entry.ghostVoters?.length ?? 0}
-          max={(entry.livingIds?.length ?? game.seats.length) + (entry.ghostVoters?.length ?? 0)}
+          max={ballotLimit(game, entry)}
           value={draft.votes ?? ''} onChange={e => set('votes', e.target.value === '' ? null : Number(e.target.value))} /></Field>}
       {entry.type === 'death' && <Field label="Causa"><select value={draft.cause ?? ''} onChange={e => set('cause', e.target.value || null)}>
         <option value="">Sin registrar</option>{Object.entries(causes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>}

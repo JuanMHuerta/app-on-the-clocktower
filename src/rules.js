@@ -1,6 +1,6 @@
-import { consumeBallot, countBallot, narrator, presiding, registration, specialVoters } from './ballots.js';
+import { consumeBallot, countBallot, narrator, presiding, registration, ballotCapacity } from './ballots.js';
 import { allowsDeadNominees, isTraveller } from './scripts.js';
-import { activeRole, hasAbility, protectedBy, event, executions, findSeat, impaired, isDemon, mark, neighbors, playersAlive, registeredTeams, registersAs, residentsAlive, scenes, unique, works } from './state.js';
+import { activeRole, hasAbility, protectedBy, event, executions, findSeat, impaired, isDemon, mark, neighbors, playersAlive, registeredTeams, registersAs, residentsAlive, scenes, tableSnapshot, unique, works } from './state.js';
 import { checkAcrobats, resolvePower } from './powers.js';
 import { spend, selectGoon, truthMode } from './abilities.js';
 export * from './state.js';
@@ -198,18 +198,21 @@ export function advance(game) {
     game.extraSteps = [];
   }
   game.dismissedWin = null;
-  event(game, 'phase', {});
+  event(game, 'phase', tableSnapshot(game));
 }
 
 export function voteStats(game) {
-  const living = playersAlive(game).length;
-  const voudon = specialVoters(game);
-  const ghosts = game.seats.filter(p => !voudon && !p.alive && !p.banshee && p.ghost === 'available');
-  const minimum = voudon ? 1 : Math.ceil(living / 2);
-  const bonus = game.seats.filter(p => p.banshee && !p.alive || p.alive && p.role === 'bureaucrat').length * 2 +
-    Number(game.setup?.modifiers?.includes('god_of_ug') ?? !!game.hasHat);
-  const required = Math.max(minimum, (voteStanding(game).high ?? -1) + 1);
-  return { living, ghosts, minimum, required, bonus, voudon, available: voudon ? game.seats.length - living + 1 : living + ghosts.length + bonus };
+  const stats = ballotCapacity(game);
+  const required = Math.max(stats.minimum, (voteStanding(game).high ?? -1) + 1);
+  return { ...stats, required };
+}
+
+// Older nominations stored only the non-ghost capacity. A correction
+// must still allow ghost votes that have since been spent.
+export function ballotLimit(game, entry) {
+  if (!entry) return ballotCapacity(game).available;
+  return entry.maxVotes ?? Math.max(game.seats.length,
+    (entry.voteCapacity ?? entry.livingIds?.length ?? 0) + (entry.ghostVoters?.length ?? 0));
 }
 
 // A correction uses the original living players, even if someone died later that day.
@@ -227,13 +230,13 @@ export function nominationOptions(game, field, entry) {
   });
 }
 
-function voteTotalProblems(votes, ghostVoters, living, negative = false) {
+function voteTotalProblems(votes, ghostVoters, maximum, negative = false) {
   if (votes == null) return [];
   const problems = [];
   if (negative && (!Number.isInteger(votes) || votes < -1)) problems.push('El Ladrón permite un total de hasta −1.');
   else if (!negative && (!Number.isInteger(votes) || votes < 0)) problems.push('El total debe ser un número entero de cero o más.');
   else if (!negative && votes < ghostVoters.length) problems.push('El total debe incluir los votos fantasma marcados.');
-  if (votes > living + ghostVoters.length) problems.push('El total supera los votos de vivos y fantasmas marcados.');
+  if (votes > maximum) problems.push('El total supera los votos disponibles.');
   return problems;
 }
 
@@ -253,11 +256,10 @@ export function ballotProblems(game, { from, to, votes, ghostVoters = [] }, entr
       problems.push(field === 'from' ? 'Quien nomina está muerto.' : 'Elige a una persona viva.');
     } else problems.push(field === 'from' ? 'Esa persona ya nominó hoy.' : 'Esa persona ya fue nominada hoy.');
   }
-  const stats = voteStats(game);
-  const living = entry?.voteCapacity ?? (entry ? entry.livingIds?.length ?? game.seats.length : stats.available - stats.ghosts.length);
+  const maximum = ballotLimit(game, entry);
   if (!Array.isArray(ghostVoters)) return [...problems, 'Revisa los votos fantasma.'];
   if (!entry) problems.push(...ghostVoteProblems(game, ghostVoters));
-  problems.push(...voteTotalProblems(votes, ghostVoters, living, game.seats.some(p => p.role === 'thief')));
+  problems.push(...voteTotalProblems(votes, ghostVoters, maximum, game.seats.some(p => p.role === 'thief')));
   return problems;
 }
 
@@ -285,7 +287,7 @@ export function nominate(game, from, to, votes, register = false, ghostVoters = 
   }
   const livingIds = playersAlive(game).map(p => p.id);
   const record = event(game, 'nomination', {
-    from, to, votes: triggered ? null : votes, threshold: voteStats(game).minimum,
+    from, to, fromRole: nominator.role, toRole: virgin.role, votes: triggered ? null : votes, threshold: voteStats(game).minimum,
     ...(from === narrator.id && { nomineeTeam: virgin?.team }),
     triggered, livingIds, minionNominated: registration(game, nominator, 'minion'), ghostVoters: triggered ? [] : ghostVoters,
   });
@@ -302,11 +304,13 @@ export function nominate(game, from, to, votes, register = false, ghostVoters = 
       record.triggered = true;
       record.riot = true;
     }
-    for (const id of ghostVoters) findSeat(game, id).ghost = 'used';
   }
-  const stats = voteStats(game);
+  const stats = ballotCapacity(game);
   record.threshold = stats.minimum;
-  record.voteCapacity = stats.available - stats.ghosts.length;
+  record.maxVotes = stats.available;
+  record.availableGhostIds = stats.ghosts.map(seat => seat.id);
+  if (record.votes != null) record.votedAt = record.at;
+  consumeBallot(game, record);
   record.publicDeaths = game.events.slice(before).filter(entry => entry.type === 'death' && !entry.hidden).map(entry => entry.player);
   return record;
 }
@@ -316,9 +320,15 @@ export function pendingVoteProblems(game, nomination, votes, ghostVoters, evilOn
     nomination.pardoned || nomination.votes != null || executions(game).length > Number(!!nomination.butcher)) return ['Esta votación ya no está pendiente.'];
   const ghostProblems = ghostVoteProblems(game, ghostVoters);
   if (votes == null || evilOnly || ghostProblems.length) return ghostProblems;
-  const stats = voteStats(game);
-  const living = Math.min(nomination.voteCapacity ?? nomination.livingIds?.length ?? game.seats.length, stats.available - stats.ghosts.length);
-  return voteTotalProblems(votes, ghostVoters, living, game.seats.some(p => p.alive && p.role === 'thief'));
+  const maximum = Math.min(ballotLimit(game, nomination), ballotCapacity(game).available);
+  return voteTotalProblems(votes, ghostVoters, maximum, game.seats.some(p => p.alive && p.role === 'thief'));
+}
+
+export function skipVote(game, nominationId) {
+  const entry = scenes(game).find(e => e.type === 'nomination' && e.id === nominationId);
+  const [problem] = pendingVoteProblems(game, entry, null, []);
+  if (problem) throw new Error(problem);
+  entry.votesSkipped = true;
 }
 
 export function recordVote(game, nominationId, votes, ghostVoters = [], voters = null) {
@@ -327,14 +337,16 @@ export function recordVote(game, nominationId, votes, ghostVoters = [], voters =
   const [problem] = pendingVoteProblems(game, nomination, ballot.votes, ballot.ghostVoters, ballot.evilOnly);
   if (problem) throw new Error(problem);
   if (ballot.votes == null) throw new Error('Ingresa el total de votos, incluso si es cero.');
-  Object.assign(nomination, ballot);
+  Object.assign(nomination, ballot, { votedAt: new Date().toISOString(), votesSkipped: false });
   consumeBallot(game, ballot);
 }
 
 export function voteStanding(game) {
   const all = scenes(game).filter(entry => entry.type === 'nomination' && !entry.triggered && !entry.pardoned);
   const list = all.some(entry => entry.butcher) ? all.filter(e => e.butcher) : all;
-  const incomplete = list.some(entry => entry.votes == null);
+  const incomplete = list.some(entry => entry.votes == null && !entry.votesSkipped);
+  // A partial count cannot determine who won an external ballot.
+  if (list.some(entry => entry.votesSkipped)) return { incomplete, external: true, tie: false, nominee: null, high: null };
   const eligible = list.filter(entry => entry.votes != null && entry.votes >= entry.threshold);
   const high = eligible.length ? Math.max(...eligible.map(entry => entry.votes)) : null;
   const leaders = eligible.filter(entry => entry.votes === high);

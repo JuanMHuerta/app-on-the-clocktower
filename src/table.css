@@ -281,3 +281,27 @@ button.place:active .token { transform: scale(.94); }
 .place.drag-source { color:var(--gold); cursor:grabbing; }
 .place.drag-source .token { box-shadow:0 0 14px #e8c68455; border-color:var(--gold); }
 .place.drop-target:not(.drag-source) .token { color:#191221; border-color:var(--ivory); background:var(--gold); box-shadow:0 0 16px #e8c68499; }
+
+.ballot-controls { align-items: center; gap: .25rem .75rem; }
+.ballot-controls .check-line { font-size: .93rem; }
+.role-buttons .role-card { min-height: 50px; }
+.role-card .role-icon svg, .bluff-slots .role-icon svg { width: 21px; height: 21px; }
+
+@media (min-width: 881px) {
+  .circle-wrap { max-width: 590px; }
+  .role-buttons { grid-template-columns: repeat(auto-fit, minmax(min(176px, 100%), 1fr)); gap: .58rem; }
+  .role-buttons .role-card { min-height: 60px; gap: .64rem; font-size: 1rem; padding: .65rem .8rem; }
+  .role-card small.role-type { font-size: .83rem; }
+  .role-card .role-icon svg, .bluff-slots .role-icon svg,
+  .seat-directory .role-icon svg, .day-roster .role-icon svg { width: 25px; height: 25px; }
+  .seat-directory { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
+  .seat-directory button, .day-roster li { padding: .85rem; }
+  .seat-mark { height: 20px; width: 20px; }
+  .seat-mark svg { width: 15px; height: 15px; }
+}
+
+@container (min-width: 440px) {
+  .circle:not(.dense) .token { height: clamp(44px, 10cqw, 52px); font-size: 1.12rem; }
+  .token > svg, .token .role-icon svg { width: 23px; height: 23px; }
+  .dense .token .role-icon svg { width: 20px; height: 20px; }
+}

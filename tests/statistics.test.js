@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildExport } from '../src/data-export.js';
+import { table } from './quiz/fixture.js';
+import { closeGame } from '../src/model.js';
+import { event, execute, nominate, recordVote, skipVote } from '../src/rules.js';
 import { gameStatistics } from '../src/statistics.js';
 
 const hour = minutes => new Date(Date.UTC(2026, 11, 29, 20, minutes)).toISOString();
@@ -60,4 +63,55 @@ test('Exports retain raw records and drafts while CSV reflects the corrected res
   assert.deepEqual(JSON.parse(single['datos.json']).game, game);
   assert.doesNotMatch(single['partidas.csv'], /game-2/);
   assert.equal(single['muertes.csv'].trim().split('\r\n').length, 3);
+});
+
+test('Game exports keep phase snapshots, external counts, named ballots and manual execution links', () => {
+  const { game, book, seat, ids, next } = table('tb', ['imp', 'spy', 'chef', 'monk', 'soldier']);
+  book.sessions[0].date = '2026-12-26';
+  next();
+  game.dayStage = 'voting';
+  const skipped = nominate(game, ...ids('chef', 'imp'), null);
+  skipVote(game, skipped.id);
+  const named = nominate(game, ...ids('spy', 'monk'), null);
+  recordVote(game, named.id, null, [], ids('spy', 'soldier'));
+  nominate(game, ...ids('monk', 'spy'), 0);
+  event(game, 'ability', { kind: 'artist', player: 'p0', answer: 'yes' });
+  event(game, 'reveal', { payload: { title: '=test', lines: ['Sí'] } });
+  const execution = execute(game, seat('monk').id, false, 'manual');
+  closeGame(game, 'completed', 'good', 'Fin de prueba');
+  game.setup.bag.length = 0;
+  const files = buildExport(book, { gameId: game.id, exportedAt: hour(11) });
+  const { game: saved, sessionDate } = JSON.parse(files['datos.json']);
+  assert.equal(sessionDate, '2026-12-26');
+  assert.equal(saved.events[0].setup.bag.length, 5);
+  assert.equal(saved.events.find(e => e.type === 'phase').roles[3].alive, true);
+  assert.equal(saved.events.at(-1).roles[3].alive, false);
+  assert.match(files['partidas.csv'], /"Fin de prueba"/);
+  assert.match(files['preparacion.csv'], /soldier/);
+  assert.equal(files['mesa.csv'].trim().split('\r\n').length, 16);
+  assert.match(files['nominaciones.csv'], /"p2","p0","externo",,,/);
+  assert.match(files['nominaciones.csv'], /"p1","p3","por_persona","2"/);
+  assert.match(files['nominaciones.csv'], /"p3","p1","total","0"/);
+  assert.match(files['ejecuciones.csv'], /"p3","monk","good","manual","false"/);
+  assert.ok(files['muertes.csv'].includes(execution.id));
+  assert.match(files['acciones-diurnas.csv'], /"artist","p0",,"yes"/);
+  assert.match(files['informacion-mostrada.csv'], /"'=test"/);
+  assert.equal(files['personas.csv'], undefined);
+});
+
+test('Session archives include returning participants and only drafts from the selected games', () => {
+  const game = fixture();
+  const book = {
+    games: [game, { ...game, id: 'game-2' }, { ...game, id: 'other-game', sessionId: 'other' }],
+    sessions: [{ id: 'session-1', date: '2026-12-25', people: ['bea'] }, { id: 'other', people: ['carla'] }],
+    people: [{ id: 'ana' }, { id: 'bea' }, { id: 'carla', notes: 'unrelated' }],
+  };
+  const drafts = { 'vigilia/day/game-2/1': '{}', 'vigilia/day/other-game/1': 'unrelated', 'vigilia/script-draft': 'unrelated' };
+  const files = buildExport(book, { sessionId: 'session-1', exportedAt: hour(11), drafts });
+  const raw = JSON.parse(files['datos.json']);
+  assert.deepEqual(raw.games.map(g => g.id), ['game-1', 'game-2']);
+  assert.deepEqual(raw.people.map(p => p.id), ['ana', 'bea']);
+  assert.deepEqual(Object.keys(raw.drafts), ['vigilia/day/game-2/1']);
+  assert.doesNotMatch(Object.values(files).join(''), /other-game|carla|unrelated/);
+  assert.throws(() => buildExport(book, { sessionId: 'missing' }), /sesión/);
 });

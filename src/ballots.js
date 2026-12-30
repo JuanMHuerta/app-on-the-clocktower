@@ -15,9 +15,19 @@ export function bishopNeedsNomination(game) {
     opposite(e.nomineeTeam ?? findSeat(game, e.to)?.team));
 }
 
+export function ballotCapacity(game) {
+  const living = playersAlive(game).length;
+  const voudon = specialVoters(game);
+  const ghosts = game.seats.filter(p => !voudon && !p.alive && !p.banshee && p.ghost !== 'used');
+  const minimum = voudon ? 1 : Math.ceil(living / 2);
+  const bonus = game.seats.filter(p => p.banshee && !p.alive || p.alive && p.role === 'bureaucrat').length * 2 +
+    Number(game.setup?.modifiers?.includes('god_of_ug') ?? !!game.hasHat);
+  return { living, ghosts, minimum, bonus, voudon, available: voudon ? game.seats.length - living + 1 : living + ghosts.length + bonus };
+}
+
 export function ballotOptions(game) {
   if (specialVoters(game)) return game.seats.filter(p => p.role === 'voudon' || !p.alive);
-  return game.seats.filter(p => p.alive ? p.role !== 'beggar' || p.tokens > 0 : p.banshee || p.ghost === 'available');
+  return game.seats.filter(p => p.alive ? p.role !== 'beggar' || p.tokens > 0 : p.banshee || p.ghost !== 'used');
 }
 
 export function voteWeight(game, seat) {
@@ -67,7 +77,9 @@ export function consumeBallot(game, ballot) {
 export function extraNomination(game, actor, target) {
   if (isTraveller(target)) throw new Error('Los viajeros se exilian.');
   const livingIds = playersAlive(game).map(p => p.id);
-  return event(game, 'nomination', { from: actor.id, to: target.id, butcher: true, livingIds,
-    votes: null, ghostVoters: [], minionNominated: registration(game, actor, 'minion'), threshold: specialVoters(game) ? 1 : Math.ceil(livingIds.length / 2),
+  const { minimum, available, ghosts } = ballotCapacity(game);
+  return event(game, 'nomination', { from: actor.id, to: target.id, fromRole: actor.role, toRole: target.role, butcher: true, livingIds,
+    availableGhostIds: ghosts.map(p => p.id),
+    votes: null, ghostVoters: [], minionNominated: registration(game, actor, 'minion'), threshold: minimum, maxVotes: available,
   });
 }

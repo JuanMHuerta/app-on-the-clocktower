@@ -131,7 +131,10 @@ export function execute(game, player, survives = false, reason = 'vote') {
   const goodTwin = seat.team === 'good' && paired && (paired === seat || twin === seat);
   const fear = game.effects.find(e => e.kind === 'fearmonger' && e.target === player && works(game, findSeat(game, e.source), 'fearmonger'));
   const nomination = game.events.findLast(e => e.type === 'nomination' && e.round === game.round && e.to === player);
-  const record = event(game, 'execution', { player, survived: seat.alive ? false : null, reason, team: seat.team });
+  const record = event(game, 'execution', {
+    player, survived: seat.alive ? false : null, reason, team: seat.team, role: seat.role,
+    nominationId: ['vote', 'butcher'].includes(reason) ? nomination?.id : undefined,
+  });
   if (goodTwin) game.verdict = { team: 'evil', reason: 'Se ejecutó al gemelo bueno' };
   if (fear && fear.source === nomination?.from) game.verdict = { team: opposing(seat.team), reason: 'El Agitador logró la ejecución de su objetivo' };
   if (works(game, seat, 'goblin') && seat.claimedRound === game.round) game.verdict = { team: seat.team, reason: 'Se ejecutó al Duende tras su declaración' };

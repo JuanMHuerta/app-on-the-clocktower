@@ -183,10 +183,11 @@ function App() {
     const saved = await save(draft => {
       draft.people = fields.people;
       const previous = draft.sessions.find(entry => entry.id === id);
-      const data = { id, date: fields.date, people: fields.selected };
+      const data = { id, date: fields.date, people: start && previous
+        ? [...new Set([...previous.people, ...fields.selected])] : fields.selected };
       if (previous) Object.assign(previous, data);
       else draft.sessions.push(data);
-      return start ? createGame(draft, id, fields.scriptId) : null;
+      return start ? createGame(draft, id, fields.scriptId, fields.selected) : null;
     });
     if (saved.ok && epoch === privacyEpoch.current) {
       setSessionId(id);
@@ -232,7 +233,7 @@ function App() {
 
   async function close(status, team) {
     const epoch = privacyEpoch.current;
-    const ok = await change(status === 'completed' ? 'Terminó la partida' : 'Abandonó la partida', draft => closeGame(draft, status, team));
+    const ok = await change(status === 'completed' ? 'Terminó la partida' : 'Abandonó la partida', draft => closeGame(draft, status, team, dialog.reason));
     if (ok) clearGameDrafts(game.id);
     if (ok && epoch === privacyEpoch.current) {
       closeDialog();
@@ -287,7 +288,7 @@ function App() {
         book={book} active={active} selectedSession={selectedSession} openInstall={openInstall} offline={offline} navigate={navigate} onGuide={() => setDialog({ kind: 'guide' })}
         onRoster={id => setDialog({ kind: 'roster', id })} onOpen={openPublic}
         onNew={id => setDialog({ kind: 'roster', id, start: true })}
-        onHistory={id => requestPrivate(id, 'history')} onExport={() => setDialog({ kind: 'export' })} screen={screen}
+        onHistory={id => requestPrivate(id, 'history')} onExport={sessionId => setDialog({ kind: 'export', sessionId })} screen={screen}
       />}
       {publicDay && <DayView key={`public/${active.id}/${active.round}`} game={publicDayOf(active)} change={change} onPrivate={openPhase}
         onUndoNomination={lastUndoable(active)?.label === 'Registró nominación' ? async () => {
@@ -311,7 +312,7 @@ function App() {
           <div className="actions"><Button onClick={async () => {
             if (await change('Decidió continuar', draft => { draft.dismissedWin = hint.key; })) setShowWin(false);
           }}>Continuar</Button>
-            <Button variant="primary" onClick={() => setDialog({ kind: 'end', team: hint.team })}>Confirmar victoria</Button></div></div>}
+            <Button variant="primary" onClick={() => setDialog({ kind: 'end', team: hint.team, reason: hint.reason })}>Confirmar victoria</Button></div></div>}
         {game.status === 'setup' ? <SetupView key={game.id} game={game} book={book}
           change={change}
           onAddSeat={async person => {
@@ -336,6 +337,7 @@ function App() {
             </nav>
             {tab === 'grimoire' ? <Grimoire key={game.id} game={game} change={change} reveal={show} onReveal={() => setDialog({ kind: 'composer' })} /> :
               tab === 'history' || game.status !== 'active' ? <HistoryView key={`${game.id}/${game.status}`} game={game} change={change}
+                onNext={!active ? () => setDialog({ kind: 'roster', id: game.sessionId, start: true, repeat: true }) : null}
                 onExport={() => setDialog({ kind: 'export', gameId: game.id })} /> :
                 game.phase === 'night' ? <NightView key={`${game.id}/${game.round}`} game={game} change={change} reveal={show} advance={() => setDialog({ kind: 'advance' })} /> :
                   <DayView key={`${game.id}/${game.round}`} game={game} change={change} reveal={show} advance={() => {
@@ -350,7 +352,7 @@ function App() {
     {dialog?.kind === 'help' && <Help onClose={closeDialog} />}
     {dialog?.kind === 'guide' && <Guide onClose={closeDialog} script={dialog.script ?? (privateScreen ? { id: game.scriptId ?? 'tb', name: game.script, roles: gameCharacters(game) } : getScript(book))} />}
     {dialog?.kind === 'install' && <InstallDialog status={offline} busy={busy} active={active} close={closeDialog} />}
-    {dialog?.kind === 'export' && <ExportDialog gameId={dialog.gameId} onClose={closeDialog} />}
+    {dialog?.kind === 'export' && <ExportDialog gameId={dialog.gameId} sessionId={dialog.sessionId} onClose={closeDialog} />}
     {dialog?.kind === 'menu' && <Modal title="App on the Clocktower" onClose={closeDialog}>
       <nav className="menu-nav" aria-label="Navegación">{navigation}
         <button onClick={() => setDialog({ kind: 'guide' })}><BookOpen size={18} />Personajes</button>
@@ -359,7 +361,7 @@ function App() {
       </nav>
     </Modal>}
     {dialog?.kind === 'gate' && <Gate onClose={closeDialog} onOpen={enter} />}
-    {dialog?.kind === 'roster' && <RosterDialog book={book} sessionId={dialog.id} busy={busy} onClose={closeDialog} start={dialog.start} save={saveRoster} />}
+    {dialog?.kind === 'roster' && <RosterDialog book={book} sessionId={dialog.id} busy={busy} onClose={closeDialog} start={dialog.start} repeat={dialog.repeat} save={saveRoster} />}
     {dialog?.kind === 'composer' && privateScreen && <RevealComposer game={game} onClose={closeDialog} show={show} />}
     {dialog?.kind === 'undo' && privateScreen && <Modal title="Deshacer la última acción" onClose={closeDialog}>
       <p>{nextUndo?.label}. Se revertirán también sus consecuencias en el estado de la partida.</p>
@@ -373,9 +375,11 @@ function App() {
     {['end', 'abandon'].includes(dialog?.kind) && privateScreen && <Modal
       title={dialog.kind === 'end' ? 'Terminar partida' : 'Abandonar partida'} onClose={closeDialog}>
       <p>La partida quedará disponible en el historial.</p>
-      {dialog.kind === 'end' && <Field label="Equipo ganador"><select value={dialog.team} onChange={e => setDialog({ kind: 'end', team: e.target.value })}>
+      {dialog.kind === 'end' && <Field label="Equipo ganador"><select value={dialog.team} onChange={e => setDialog({ ...dialog, team: e.target.value, reason: '' })}>
         <option value="">Sin registrar</option><option value="good">Bien</option><option value="evil">Mal</option>
       </select></Field>}
+      <Field label="Motivo del cierre (opcional)"><input value={dialog.reason ?? ''} maxLength={300}
+        onChange={e => setDialog({ ...dialog, reason: e.target.value })} /></Field>
       <div className="actions"><Button onClick={closeDialog}>Cancelar</Button>
         <Button variant="primary" disabled={busy} onClick={() => close(dialog.kind === 'end' ? 'completed' : 'abandoned', dialog.team || null)}>Confirmar cierre</Button></div>
     </Modal>}
@@ -392,7 +396,7 @@ function AdvanceDialog({ game, close, advance, busy }) {
   const warnings = [
     pending > 0 && `Quedan ${pending} pasos pendientes. Se conservarán como acciones sin registrar.`,
     standing?.nominee && !scenes(game).some(e => e.type === 'execution') && 'Hay una persona en el bloque y la ejecución sigue sin registrar.',
-    standing?.incomplete && 'Hay nominaciones con total de votos pendiente.',
+    standing?.incomplete && !scenes(game).some(e => e.type === 'execution') && 'Hay nominaciones con total de votos pendiente.',
   ].filter(Boolean);
   return <Modal title={night ? 'Abrir el día' : 'Abrir la noche'} onClose={close}>
     <Warnings items={warnings} />

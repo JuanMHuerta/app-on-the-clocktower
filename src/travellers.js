@@ -21,7 +21,7 @@ export function joinTraveller(game, { name, role, team, after }) {
   Object.assign(seat, { role, team, believed: role, abilityRound: game.round + Number(game.phase === 'day') });
   const index = game.seats.findIndex(p => p.id === after);
   game.seats.splice(index < 0 ? game.seats.length : index + 1, 0, seat);
-  event(game, 'arrival', { player: seat.id, role, team });
+  event(game, 'arrival', { player: seat.id, role, team, position: game.seats.indexOf(seat) + 1 });
   return seat.id;
 }
 
@@ -32,12 +32,13 @@ export function leaveTraveller(game, id) {
   game.departed.push(seat);
   removeSource(game, id);
   game.effects = game.effects.filter(effect => effect.target !== id);
-  game.seats.splice(game.seats.indexOf(seat), 1);
+  const position = game.seats.indexOf(seat) + 1;
+  game.seats.splice(position - 1, 1);
   for (const other of game.seats) {
     for (const key of ['link', 'redHerring', 'related']) if (other[key] === id) other[key] = null;
   }
   game.rotation = (game.rotation ?? 0) % game.seats.length;
-  event(game, 'departure', { player: seat.id, role: seat.role });
+  event(game, 'departure', { player: seat.id, role: seat.role, team: seat.team, position });
 }
 
 export function canExile(game, traveller) {

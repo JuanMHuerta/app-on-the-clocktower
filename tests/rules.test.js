@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { table } from './quiz/fixture.js';
 import { COUNTS, ROLES } from '../src/content.js';
-import { amendEvent, changeGame, closeGame, createGame, editSeat, emptyBook, lastUndoable, newSeat, publicTable, startGame, undo } from '../src/model.js';
+import { amendEvent, changeGame, closeGame, createGame, editSeat, emptyBook, lastUndoable, newSeat, publicDayOf, publicTable, startGame, undo } from '../src/model.js';
 import { reposition, herringOptions, assignToken, bagProblems, completeBag, reconcileSetup, assignment, expectedCounts, firstNightExplanation, firstNightOptions, physicalRoles, plannedInformation, setupWarnings, suggestBag } from '../src/setup.js';
 import { preparedAlerts } from '../src/prepared-alerts.js';
 import {
   advance, apparentWin, attack, bluffsFor, execute, executions, guarded, impaired, information, kill,
   neighbors, nightSteps, nominate, nominationWarnings, poisoned, previousExecutionDeath, registersAs,
-  recordVote, resolveNight, scenes, setRole, slay, targetsFor, voteStanding, voteStats,
+  recordVote, resolveNight, scenes, setRole, skipVote, slay, targetsFor, voteStanding, voteStats,
 } from '../src/rules.js';
 
 function gameOf(roles, phase = 'night', round = 1) {
@@ -416,7 +417,7 @@ test('Vote standings handle thresholds, ties, missing totals and unknown ghost v
   assert.equal(seats[5].ghost, 'available');
   assert.equal(voteStats(game).available, 6);
   seats[5].ghost = 'unknown';
-  assert.equal(voteStats(game).available, 5);
+  assert.equal(voteStats(game).available, 6);
   nominate(game, '1', '2', 3);
   assert.equal(voteStanding(game).tie, true);
   nominate(game, '2', '3', null);
@@ -565,13 +566,13 @@ test('Nominations enforce both eligibility lists, even during corrections, and r
   assert.equal(voteStanding(game).nominee, '1');
 });
 
-test('Ghost ballots are explicit, bounded and undoable together with the result', () => {
+test('Optional ghost ballots are bounded and undoable together with the result', () => {
   const { game, book, id } = gameOf(['chef', 'imp', 'mayor', 'spy', 'soldier', 'monk'], 'day');
   kill(game, '4', 'manual');
   kill(game, '5', 'manual');
   assert.equal(voteStats(game).required, 2);
   assert.equal(voteStats(game).available, 6);
-  assert.throws(() => nominate(game, '1', '0', 5), /supera/);
+  assert.throws(() => nominate(game, '1', '0', 7), /supera/);
   assert.throws(() => nominate(game, '1', '0', -1), /total/);
   assert.throws(() => nominate(game, '1', '0', 2.5), /total/);
   assert.throws(() => nominate(game, '1', '0', 3, false, ['4', '4']), /fantasma/);
@@ -589,4 +590,66 @@ test('Ghost ballots are explicit, bounded and undoable together with the result'
   assert.equal(game.events.at(-1).votes, null);
   assert.equal(voteStanding(game).incomplete, true);
   assert.equal(voteStanding(game).nominee, null);
+});
+
+test('Anonymous totals can include every unspent vote without spending tokens or inventing voters', () => {
+  const { game, seats } = gameOf(['chef', 'imp', 'mayor', 'spy', 'soldier', 'monk'], 'day');
+  kill(game, '4', 'manual');
+  kill(game, '5', 'manual');
+  const first = nominate(game, '0', '1', 6);
+  assert.equal(voteStats(game).available, 6);
+  const second = nominate(game, '1', '0', null);
+  assert.throws(() => recordVote(game, second.id, 7), /supera/);
+  recordVote(game, second.id, 6, ['4']);
+  assert.equal(second.voterIds, undefined);
+  assert.equal(seats[5].ghost, 'available');
+  assert.equal(voteStats(game).available, 5);
+  assert.throws(() => nominate(game, '2', '3', 6), /supera/);
+  amendEvent(game, first.id, { votes: 5 });
+  amendEvent(game, first.id, { votes: 6 });
+  assert.throws(() => amendEvent(game, first.id, { votes: 7 }), /supera/);
+});
+
+test('External counts stay distinct from zero and pending votes, and can be filled in later', () => {
+  const { game } = gameOf(['chef', 'imp', 'mayor', 'spy', 'soldier'], 'day');
+  const row = nominate(game, '0', '1', null);
+  skipVote(game, row.id);
+  nominate(game, '2', '3', 4);
+  assert.equal(row.votes, null);
+  assert.equal(voteStanding(game).incomplete, false);
+  assert.equal(voteStanding(game).nominee, null);
+  const safe = publicDayOf(game);
+  assert.equal(voteStanding(safe).external, true);
+  assert.equal(safe.events[0].fromRole, undefined);
+  recordVote(game, row.id, 0);
+  assert.equal(voteStanding(game).nominee, '3');
+  assert.throws(() => skipVote(game, row.id), /pendiente/);
+});
+
+test('Fresh games can seat a subset of a session and retain orientation without private state', () => {
+  const { book, game } = gameOf(['chef', 'imp', 'mayor', 'spy', 'soldier', 'monk'], 'day');
+  game.rotation = 2;
+  kill(game, '4', 'manual');
+  closeGame(game, 'completed', 'good');
+  const before = structuredClone(game);
+  createGame(book, 'session', 'tb', ['0', '1', '3', '4', '5']);
+  const next = book.games.at(-1);
+  assert.equal(next.number, 2);
+  assert.equal(next.rotation, 2);
+  assert.equal(next.seats.length, 5);
+  assert.ok(next.seats.every(p => p.alive && !p.ghost && !p.role && p.id !== '2'));
+  assert.deepEqual(next.events, []);
+  assert.deepEqual(game, before);
+  assert.equal(book.sessions[0].people.length, 6);
+});
+
+test('A manual execution without nomination records leaves nomination and voting clues unknown', () => {
+  const t = table('snv', ['town_crier', 'flowergirl', 'artist', 'fang_gu', 'pit_hag']);
+  t.next();
+  execute(t.game, t.seat('artist').id, false, 'manual');
+  t.next();
+  for (const kind of ['town_crier', 'flowergirl']) {
+    assert.deepEqual(t.answer(kind).correct, []);
+    assert.deepEqual(t.answer(kind).options, ['yes', 'no']);
+  }
 });

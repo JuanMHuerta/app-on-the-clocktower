@@ -41,6 +41,16 @@ export const isActive = (game, seat, seen) => !!seat && (seat.alive || seat.feig
     return source?.alive && !states(game, source, seen).length;
   }));
 
+// Store the clockwise order and private state as they were at this boundary.
+// Later changes (including traveller departures) must not rewrite past phases.
+export function tableSnapshot(game) {
+  return {
+    rotation: game.rotation,
+    roles: structuredClone(game.seats.map(({ publicAlive, publicGhost, publicBanshee, notes, ...seat }) => seat)),
+    effects: structuredClone(game.effects),
+  };
+}
+
 export function event(game, type, data) {
   const record = { id: newId(), phase: game.phase, round: game.round, at: new Date().toISOString(), type, ...data };
   game.events.push(record);

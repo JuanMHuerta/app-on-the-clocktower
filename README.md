@@ -12,7 +12,9 @@ Prepare the bag, record physical token draws, and keep the grimoire close at han
 
 - Set up players and characters using the three base scripts or a custom script, with a wider character catalogue for reference.
 - Follow night prompts, track conditions and reminders, and manage nominations, votes, executions, and day actions.
-- Review game history and statistics, undo changes, and export a game or all local data as JSON and CSV files.
+- Enter vote totals with optional ghost tracking, skip a count with **Omitir recuento**, or use **Solo registrar nominaciones** for consecutive nominations. Choose **Ejecución manual** to record the outcome directly.
+- Select **Otra partida en esta sesión** after a game to reuse the last table. Adjust who plays, then swap or move seats before preparing a fresh bag.
+- Review history and statistics, undo changes, and export a game, a session or all local data as JSON and CSV files. Exports include setup, seating and role snapshots, votes, executions, deaths, actions, reveals and the audit trail. Older games may lack some fields.
 - Install the app from a supported browser and use it offline after its first successful load.
 
 Game data stays in the browser on that device; it is not synchronized and may be lost when browser data is cleared. Exports contain private player and grimoire information, so keep them secure. Wait for **Disponible sin conexión** before going offline.

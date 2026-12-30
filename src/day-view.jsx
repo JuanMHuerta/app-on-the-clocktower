@@ -3,10 +3,11 @@ import { ArrowRight, ArrowUpRight, ArrowDownLeft, Check, CircleDot, Crosshair, G
 import { TravellerPanel } from './traveller-view.jsx';
 import { DayPowers } from './day-powers.jsx';
 import { ballotOptions, bishopNeedsNomination, countBallot, narrator, presiding, voteWeight } from './ballots.js';
+import { allowsDeadNominees, isTraveller } from './scripts.js';
 import { roleName, rolesFor } from './content.js';
 import { amendEvent, phaseLabel, nameOf } from './model.js';
-import { activeRole, canSurviveExecution, protection, effectLabels, event, execute, executions, findSeat, impaired, kill, nominate, nominationOptions, nominationWarnings, pendingVoteProblems, recordVote, voteStats, playersAlive, scenes, slay, voteStanding } from './rules.js';
-import { Badge, Button, Field, Modal, RoleIcon, Warnings } from './ui.jsx';
+import { activeRole, ballotLimit, canSurviveExecution, protection, effectLabels, event, execute, executions, findSeat, impaired, kill, nominate, nominationOptions, nominationWarnings, pendingVoteProblems, recordVote, voteStats, playersAlive, scenes, skipVote, slay, voteStanding } from './rules.js';
+import { Badge, Button, Field, Modal, RoleIcon, SeatSelect, Warnings } from './ui.jsx';
 import { usePending } from './pending.js';
 
 import { TableCircle } from './table.jsx';
@@ -41,12 +42,20 @@ export function DayView({ game, change, advance, onPrivate, reveal, onUndoNomina
   const [pending, saveDraft, , pendingError] = usePending(`vigilia/day/${game.id}/${game.round}`, {});
   const stats = voteStats(game);
   const standing = voteStanding(game);
-  const done = !!executions(game).length && !scenes(game).some(e => e.butcher && e.type === 'nomination' && executions(game).length === 1);
+  const executed = executions(game).length;
+  const done = executed > 0 && !(executed === 1 && scenes(game).some(e => e.butcher && e.type === 'nomination'));
   const dead = game.seats.filter(p => !p.alive);
   const privateTable = !onPrivate;
   const statusBySeat = privateTable ? new Map(game.seats.map(seat => [seat.id, effectLabels(game, seat)])) : null;
+  const manualExecution = !done && <Button icon={onPrivate ? LockKeyhole : Swords} onClick={() => {
+    saveDraft({ mode: 'execution', execution: { manual: true, to: '' } });
+    if (onPrivate) onPrivate();
+  }}>Ejecución manual</Button>;
   async function openVoting() {
-    if (await change('Abrió las nominaciones', state => { state.dayStage = 'voting'; })) window.scrollTo(0, 0);
+    if (await change('Abrió las nominaciones', state => {
+      state.dayStage = 'voting';
+      event(state, 'nominationsOpened', {});
+    })) window.scrollTo(0, 0);
   }
   return <section className="page-block day-play" aria-label={onPrivate ? 'Vista pública' : 'Acciones del día'}>
     <div className="page-title">
@@ -68,10 +77,16 @@ export function DayView({ game, change, advance, onPrivate, reveal, onUndoNomina
       <div><strong>{stats.available}</strong>Votos disponibles</div>
     </div>
     {stats.voudon && <p className="inline-note">Votan el Vudú y los muertos. No se gastan fichas fantasma.</p>}
-    {voting ? <Voting game={game} stats={stats} standing={standing} change={change} onPrivate={onPrivate}
+    {voting && !done && <div className="split-heading ballot-controls">
+      <label className="check-line"><input type="checkbox" checked={!!pending.external}
+        onChange={e => saveDraft({ external: e.target.checked })} /> Solo registrar nominaciones</label>
+      {manualExecution}
+    </div>}
+    {voting || (privateTable && pending.mode === 'execution') ? <Voting game={game} stats={stats} standing={standing} change={change} onPrivate={onPrivate}
       pending={pending} saveDraft={saveDraft} pendingError={pendingError} statusBySeat={statusBySeat} /> :
       <DayTimer game={game} roles={privateTable} marker={statusBySeat ? p => statusBySeat.get(p.id).length ? '!' : '' : undefined}>
         <Button variant="primary" icon={Vote} onClick={openVoting}>Abrir nominaciones</Button>
+        {manualExecution}
       </DayTimer>}
     <TravellerPanel game={game} change={change} day />
     {privateTable && <DayPowers game={game} change={change} reveal={reveal} />}
@@ -94,7 +109,10 @@ export function DayView({ game, change, advance, onPrivate, reveal, onUndoNomina
         <button key={seat.id} type="button" className="chip" aria-pressed={seat.ghost === 'available'}
           onClick={() => change('Actualizó un voto fantasma', state => {
             const player = findSeat(state, seat.id);
-            if (!player.alive) player.ghost = player.ghost === 'available' ? 'used' : 'available';
+            if (!player.alive) {
+              player.ghost = player.ghost === 'used' ? 'available' : 'used';
+              event(state, 'ghostVote', { player: player.id, ghost: player.ghost });
+            }
           })}>
           <span>{seat.name}</span><small>{ghostLabel[seat.ghost ?? 'unknown']}</small>
         </button>)}</div>
@@ -172,7 +190,9 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
   const block = !closed && standing.nominee;
   const bishop = presiding(game);
   const ballot = useRef(null);
-  const mode = onPrivate || pending.mode === 'slayer' || (pending.mode === 'execution' && pending.execution?.to !== block)
+  const staleExecution = pending.mode === 'execution' &&
+    (closed || (!pending.execution?.manual && (!block || pending.execution?.to !== block)));
+  const mode = onPrivate || pending.mode === 'slayer' || staleExecution
     ? 'nomination' : pending.mode ?? 'nomination';
   const draftKey = onPrivate ? 'publicNomination' : mode;
   // Recover drafts saved before actions had independent fields.
@@ -183,8 +203,9 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
   const invalid = mode === 'nomination' && (closed || (saved.from && !nominators.some(p => p.id === saved.from)) ||
     (saved.to && !nominees.some(p => p.id === saved.to)));
   const draft = { ...initial, ...(!invalid && saved), ...(bishop && mode === 'nomination' ? { from: narrator.id } : {}) };
+  const ballotId = extra && extra.votes == null && !extra.votesSkipped ? extra.id : pending.ballot?.id;
   const openBallot = !closed && mode === 'nomination' &&
-    (extra?.votes == null && extra || voted.find(entry => entry.id === pending.ballot?.id && !entry.triggered && !entry.pardoned && entry.votes == null));
+    voted.find(entry => entry.id === ballotId && !entry.triggered && !entry.pardoned && entry.votes == null);
   function update(fields) {
     saveDraft({ [draftKey]: { ...draft, ...fields } });
   }
@@ -201,7 +222,7 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
   const activeButlers = onPrivate ? [] : game.effects.filter(effect => effect.kind === 'butler' &&
     findSeat(game, effect.source)?.alive && !impaired(game, findSeat(game, effect.source)));
   const from = draft.from === narrator.id ? narrator : findSeat(game, draft.from);
-  const target = findSeat(game, mode === 'execution' ? block : draft.to);
+  const target = findSeat(game, draft.to);
   const nominationProblems = mode === 'nomination' && from && target ? nominationWarnings(game, draft.from, draft.to, null) : [];
   const warnings = [
     ...nominationProblems,
@@ -220,14 +241,15 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
     const saved = await change(`Registró ${modeLabels[mode].toLowerCase()}`, state => {
       const before = state.events.length;
       if (mode === 'execution') {
-        if (voteStanding(state).nominee !== target.id) throw new Error('Revisa el resultado de la votación.');
+        if (!draft.manual && voteStanding(state).nominee !== target.id) throw new Error('Revisa el resultado de la votación.');
         const replacement = draft.scapegoat && activeRole(state, 'scapegoat');
         const ballot = scenes(state).findLast(e => e.type === 'nomination' && e.to === target.id);
-        if (ballot?.evilOnly) {
+        if (!draft.manual && ballot?.evilOnly) {
           ballot.pardoned = true;
           return ['Solo votaron malvados. La ejecución falla por Legión.'];
         }
-        execute(state, replacement?.id || target.id, !!draft.survives, extra ? 'butcher' : replacement ? 'scapegoat' : 'vote');
+        execute(state, replacement?.id || target.id, !!draft.survives,
+          extra ? 'butcher' : replacement ? 'scapegoat' : draft.manual ? 'manual' : 'vote');
       }
       if (mode === 'death') kill(state, draft.to, 'manual');
       if (mode === 'note') event(state, 'note', { text: draft.note.trim() });
@@ -240,7 +262,7 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
     });
     setSubmitting(false);
     if (saved) {
-      saveDraft({ mode: 'nomination', [mode]: initial });
+      saveDraft({ mode: 'nomination', [mode]: initial, ...(mode === 'execution' && { ballot: null }) });
       window.scrollTo(0, 0);
     }
   }
@@ -248,20 +270,27 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
   if (mode === 'execution') {
     const cancel = () => switchMode('nomination');
     const scapegoat = activeRole(game, 'scapegoat');
-    return <Modal title={'Ejecutar a ' + target.name} onClose={cancel}>
-      <p>{standing.high} votos · {!target.alive ? 'Ya figura como muerto.' :
-        protection(game, target, 'execution') || draft.survives ? 'Sobrevivirá a la ejecución.' : 'Se registrará su muerte.'}</p>
-      {scapegoat && scapegoat.team === target.team && !extra && <label className="check-line">
+    const candidates = game.seats.filter(p => !isTraveller(p) && (p.alive || allowsDeadNominees(game)) && (!extra || extra.to === p.id));
+    return <Modal title={draft.manual ? 'Ejecución manual' : 'Ejecutar a ' + target.name} onClose={cancel}>
+      {draft.manual && <>
+        <Field label="Persona ejecutada" hint="Puedes registrar la ejecución sin anotar nominaciones ni votos.">
+          <SeatSelect seats={candidates} value={draft.to} onChange={to => update({ to, survives: false, scapegoat: false })} />
+        </Field>
+        {block && <p>En el bloque · {nameOf(game, block)} ({standing.high} votos)</p>}
+      </>}
+      {target && <p>{!draft.manual && standing.high + ' votos · '}{!target.alive ? 'Ya figura como muerto.' :
+        protection(game, target, 'execution') || draft.survives ? 'Sobrevivirá a la ejecución.' : 'Se registrará su muerte.'}</p>}
+      {target && scapegoat && scapegoat.team === target.team && !extra && <label className="check-line">
         <input type="checkbox" checked={!!draft.scapegoat} onChange={e => update({ scapegoat: e.target.checked, survives: false })} />
         Ejecutar al Chivo expiatorio · {scapegoat.name}
       </label>}
-      {target.alive && !draft.scapegoat && canSurviveExecution(game) && !protection(game, target, 'execution') && <label className="check-line">
+      {target?.alive && !draft.scapegoat && canSurviveExecution(game) && !protection(game, target, 'execution') && <label className="check-line">
         <input type="checkbox" checked={!!draft.survives} onChange={e => update({ survives: e.target.checked })} />
         Sobrevive por una habilidad
       </label>}
       <form className="actions" onSubmit={submit}>
         <Button onClick={cancel}>Cancelar</Button>
-        <Button icon={Swords} variant="primary" type="submit" disabled={submitting}>Registrar ejecución</Button>
+        <Button icon={Swords} variant="primary" type="submit" disabled={submitting || !valid}>Registrar ejecución</Button>
       </form>
     </Modal>;
   }
@@ -280,14 +309,15 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
       const saved = await change('Registró nominación', state => {
         const before = state.events.length;
         nomination = nominate(state, from.id, seat.id, null, draft.register);
+        if (pending.external && !nomination.triggered) skipVote(state, nomination.id);
         return state.events.slice(before).filter(entry => entry.type === 'death')
           .map(entry => `${nameOf(state, entry.player)} murió.`);
       });
       setSubmitting(false);
       if (saved && nomination) {
-        if (!nomination.triggered) openVotes(nomination.id, draft);
+        if (!nomination.triggered && !nomination.votesSkipped) openVotes(nomination.id, draft);
         else saveDraft({ [draftKey]: initial, ballot: null });
-        requestAnimationFrame(() => ballot.current?.scrollIntoView({ block: 'nearest' }));
+        if (!pending.external) requestAnimationFrame(() => ballot.current?.scrollIntoView({ block: 'nearest' }));
       }
     }
     else {
@@ -349,7 +379,7 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
         {!openBallot && (!interruption || extra) && (executed.length > 0 || voted.length > 0) && <div className="standing">
           <strong>{closed ? 'Ejecución' : 'En el bloque'}</strong>
           <span>{closed ? nameOf(game, executed.at(-1).player) : standing.nominee ? nameOf(game, standing.nominee) + ' · ' + standing.high + ' votos' :
-            standing.incomplete ? 'Votos pendientes' : standing.tie ? 'Empate' : 'Sin candidato'}</span>
+            standing.incomplete ? 'Votos pendientes' : standing.external ? 'Recuento externo' : standing.tie ? 'Empate' : 'Sin candidato'}</span>
         </div>}
         {block && (!from || bishop) && !target && mode === 'nomination' &&
           <Button icon={onPrivate ? LockKeyhole : ArrowRight} onClick={() => {
@@ -388,8 +418,7 @@ function VoteForm({ formRef, game, entry, draft, stats, change, update, close })
     const next = n && !(seat.banshee && !seat.alive && n === 1) ? voters.filter(id => id !== seat.id) : [...voters, seat.id];
     update({ voters: next });
   }
-  const maximum = Math.min(entry.voteCapacity ?? entry.livingIds?.length ?? game.seats.length,
-    stats.available - stats.ghosts.length) + ghostVoters.length;
+  const maximum = Math.min(ballotLimit(game, entry), stats.available);
   const problems = pendingVoteProblems(game, entry, votes, ghostVoters, tally?.evilOnly);
   async function submit(e) {
     e.preventDefault();
@@ -421,14 +450,14 @@ function VoteForm({ formRef, game, entry, draft, stats, change, update, close })
       <button type="button" className="icon-button" aria-label="Restar voto" disabled={(votes ?? 0) <= minimum}
         onClick={() => update({ votes: String(votes - 1) })}><Minus size={18} /></button>
       <Field label="Total de votos">
-        <input type="number" min={minimum} max={stats.available} step="1" inputMode="numeric"
+        <input type="number" min={minimum} max={maximum} step="1" inputMode="numeric"
           placeholder="Pendiente" value={draft.votes} onChange={e => update({ votes: e.target.value })} />
       </Field>
       <button type="button" className="icon-button" aria-label="Sumar voto" disabled={votes >= maximum}
         onClick={() => update({ votes: String((votes ?? 0) + 1) })}><Plus size={18} /></button>
     </div>
     {!!stats.ghosts.length && <div className="ballot-ghosts">
-      <small>Marca los fantasmas incluidos en el total</small>
+      <small>Opcional · Marca los votos fantasma que quieras descontar</small>
       <div className="chips">{stats.ghosts.map(p => {
         const marked = ghostVoters.includes(p.id);
         return <button type="button" key={p.id} className="chip" aria-pressed={marked} onClick={() =>
@@ -440,7 +469,15 @@ function VoteForm({ formRef, game, entry, draft, stats, change, update, close })
     <Warnings items={problems} />
     <div className="actions">
       <Button icon={Check} variant="primary" type="submit" disabled={busy || votes == null || !!problems.length}>Registrar votos</Button>
-      {!entry.butcher && <Button onClick={close} disabled={busy}>Dejar pendiente</Button>}
+      <Button disabled={busy} onClick={async () => {
+        setBusy(true);
+        if (entry.votesSkipped || await change('Omitió el recuento', state => skipVote(state, entry.id))) {
+          close();
+          window.scrollTo(0, 0);
+        }
+        setBusy(false);
+      }}>{entry.votesSkipped ? 'Cancelar' : 'Omitir recuento'}</Button>
+      {!entry.butcher && !entry.votesSkipped && <Button onClick={close} disabled={busy}>Dejar pendiente</Button>}
     </div>
   </form>;
 }
@@ -450,7 +487,7 @@ function NominationRow({ game, entry, change, onOpen, current }) {
   const [votes, setVotes] = useState('');
   return <div className="nomination-row">
     <div className="split-heading"><strong>{nameOf(game, entry.from)} <ArrowRight size={13} /> {nameOf(game, entry.to)}</strong>
-      <Badge tone={entry.votes == null ? 'warning' : ''}>{entry.pardoned ? 'Sin efecto' : entry.triggered ? 'Interrumpida' : entry.votes == null ? 'Sin total' : `${entry.votes} votos`}</Badge></div>
+      <Badge tone={entry.votes == null && !entry.votesSkipped ? 'warning' : ''}>{entry.pardoned ? 'Sin efecto' : entry.triggered ? 'Interrumpida' : entry.votesSkipped ? 'Recuento externo' : entry.votes == null ? 'Sin total' : `${entry.votes} votos`}</Badge></div>
     {!!entry.ghostVoters?.length && <small>Votos fantasma · {entry.ghostVoters.map(id => nameOf(game, id)).join(', ')}</small>}
     {!!entry.publicDeaths?.length && <small>Murió · {entry.publicDeaths.map(id => nameOf(game, id)).join(', ')}</small>}
     {entry.evilOnly && <small>Legión · Solo votaron malvados</small>}
@@ -461,7 +498,7 @@ function NominationRow({ game, entry, change, onOpen, current }) {
         amendEvent(state, entry.id, { votes: votes === '' ? null : Number(votes) });
       })) setEditing(false);
     }}><Field label="Total de votos"><input min={game.seats.some(p => p.role === 'thief') ? -1 : entry.ghostVoters?.length ?? 0}
-        max={(entry.voteCapacity ?? entry.livingIds?.length ?? game.seats.length) + (entry.ghostVoters?.length ?? 0)} step="1" type="number" inputMode="numeric" value={votes} onChange={e => setVotes(e.target.value)} /></Field>
+        max={ballotLimit(game, entry)} step="1" type="number" inputMode="numeric" value={votes} onChange={e => setVotes(e.target.value)} /></Field>
       <Button icon={Check} type="submit">Aplicar</Button></form> : !entry.triggered && !entry.pardoned && !current && <Button icon={entry.votes == null ? Plus : CircleDot}
       onClick={onOpen ?? (() => { setVotes(entry.votes ?? ''); setEditing(true); })}>
       {entry.votes == null ? 'Añadir total' : 'Cambiar total'}</Button>}

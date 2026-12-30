@@ -3,7 +3,7 @@ import { getScript } from './scripts.js';
 import { newId } from './id.js';
 import { useRef, useState } from 'react';
 import { Download, RefreshCw, ArrowRight, CalendarDays, Check, ChevronRight, Pencil, Plus, ShieldCheck, Users } from 'lucide-react';
-import { gameLabel, phaseLabel, statusLabel } from './model.js';
+import { gameLabel, lastLineup, phaseLabel, statusLabel } from './model.js';
 import { Badge, Button, Field, Modal, Ornament, Warnings } from './ui.jsx';
 
 export function formatDate(date) {
@@ -29,11 +29,11 @@ export function Home({ book, active, selectedSession, onRoster, onOpen, onNew, o
   if (screen === 'records') return <section className="page-block">
     <div className="page-title">
       <div><h1>Historial de partidas</h1><p>Consulta y corrige los registros de tus sesiones.</p></div>
-      <Button icon={Download} onClick={onExport}>Exportar todos los datos</Button>
+      <Button icon={Download} onClick={() => onExport()}>Exportar todos los datos</Button>
     </div>
     {past.length ? <div className="records panel">
       {past.map(game => <button className="list-row" key={game.id} onClick={() => onHistory(game.id)}>
-        <CalendarDays size={19} /><span><strong>{gameLabel(game)} · {game.script}</strong><small>{formatDate(book.sessions.find(s => s.id === game.sessionId).date)} · {game.seats.length} asientos</small></span>
+        <CalendarDays size={19} /><span><strong>{gameLabel(game)} · {game.script}</strong><small>{formatDate(game.sessionDate ?? book.sessions.find(s => s.id === game.sessionId).date)} · {game.seats.length} asientos</small></span>
         <Badge>{statusLabel[game.status]}</Badge><ChevronRight size={17} />
       </button>)}
     </div> : <div className="panel empty"><span className="relic scroll" /><h2>El historial está vacío</h2><p>Las partidas terminadas y abandonadas aparecen aquí.</p></div>}
@@ -44,16 +44,27 @@ export function Home({ book, active, selectedSession, onRoster, onOpen, onNew, o
       <Button variant="primary" icon={Plus} onClick={() => onRoster(null)}>Nueva sesión</Button></div>
     {!session && <div className="panel empty"><span className="relic pawns" /><h2>Tu primera sesión</h2>
       <p>Elige la fecha y agrega a tus jugadores. También puedes hacerlo al crear una partida.</p></div>}
-    {[...book.sessions].reverse().map(entry => <section key={entry.id} className="panel content-panel">
-      <div className="section-label"><Users size={16} /> {entry.people.length} {entry.people.length === 1 ? 'JUGADOR' : 'JUGADORES'}</div>
-      <h2>{formatDate(entry.date)}</h2>
-      <p>{entry.people.map(id => book.people.find(person => person.id === id)?.name).join(', ') || 'Sin jugadores'}</p>
-      <div className="actions">
-        <Button icon={Pencil} onClick={() => onRoster(entry.id)}>Editar grupo</Button>
-        {!active && <Button variant="primary" icon={Plus} onClick={() => onNew(entry.id)}>Nueva partida</Button>}
-        {active?.sessionId === entry.id && <Button variant="primary" icon={ArrowRight} onClick={onOpen}>Continuar partida</Button>}
-      </div>
-    </section>)}
+    {[...book.sessions].reverse().map(entry => {
+      const games = past.filter(game => game.sessionId === entry.id);
+      return <section key={entry.id} className="panel content-panel">
+        <div className="section-label"><Users size={16} /> {entry.people.length} {entry.people.length === 1 ? 'JUGADOR' : 'JUGADORES'}</div>
+        <h2>{formatDate(entry.date)}</h2>
+        <p>{entry.people.map(id => book.people.find(person => person.id === id)?.name).join(', ') || 'Sin jugadores'}</p>
+        <div className="actions">
+          <Button icon={Pencil} onClick={() => onRoster(entry.id)}>Editar grupo</Button>
+          {(games.length > 0 || active?.sessionId === entry.id) && <Button icon={Download} onClick={() => onExport(entry.id)}>Exportar sesión</Button>}
+          {!active && <Button variant="primary" icon={Plus} onClick={() => onNew(entry.id)}>Nueva partida</Button>}
+          {active?.sessionId === entry.id && <Button variant="primary" icon={ArrowRight} onClick={onOpen}>Continuar partida</Button>}
+        </div>
+        {!!games.length && <details className="drawer">
+          <summary>Historial de la sesión · {games.length}</summary>
+          <div className="records">{games.map(game => <button key={game.id} className="list-row" onClick={() => onHistory(game.id)}>
+            <CalendarDays size={20} /><span><strong>{gameLabel(game)} · {game.script}</strong>
+              <small>{game.seats.length} asientos · {statusLabel[game.status]}</small></span><ChevronRight size={18} />
+          </button>)}</div>
+        </details>}
+      </section>;
+    })}
   </section>;
 
   return <>
@@ -87,12 +98,19 @@ export function Home({ book, active, selectedSession, onRoster, onOpen, onNew, o
   </>;
 }
 
-export function RosterDialog({ book, sessionId, onClose, save, start, busy }) {
+export function RosterDialog({ book, sessionId, onClose, save, start, repeat, busy }) {
   const session = book.sessions.find(entry => entry.id === sessionId);
-  const [scriptId, setScriptId] = useState(getScript(book).id);
+  function lineup(group) {
+    if (!group) return [];
+    if (!start) return group.people;
+    const previous = lastLineup(book, group);
+    return previous.length ? previous : group.people;
+  }
+  const last = book.games.findLast(game => game.sessionId === sessionId);
+  const [scriptId, setScriptId] = useState(getScript(book, repeat ? last?.scriptId : undefined).id);
   const [chosen, setChosen] = useState(sessionId ?? "");
   const [date, setDate] = useState(session?.date ?? today());
-  const [selected, setSelected] = useState(session?.people ?? []);
+  const [selected, setSelected] = useState(() => lineup(session));
   const [name, setName] = useState('');
   const [notes, setNotes] = useState('');
   const [people, setPeople] = useState(book.people);
@@ -148,6 +166,23 @@ export function RosterDialog({ book, sessionId, onClose, save, start, busy }) {
     if (!editing) requestAnimationFrame(() => list.current?.scrollTo(0, list.current.scrollHeight));
   }
 
+  const groupSession = book.sessions.find(entry => entry.id === chosen);
+  const previous = start && groupSession ? lastLineup(book, groupSession) : [];
+  const order = [...new Set([...previous, ...(groupSession?.people ?? [])])];
+  const byId = new Map(people.map(person => [person.id, person]));
+  const sorted = [...order.map(id => byId.get(id)), ...people.filter(person => !order.includes(person.id))];
+  const roster = <>
+    <div className="section-label"><Users size={16} /> {selected.length} {selected.length === 1 ? 'JUGADOR' : 'JUGADORES'}</div>
+    {!people.length && <p>Agrega a los jugadores en sentido horario. Puedes ajustar los asientos después.</p>}
+    {people.length > 0 && <div className="roster-list" ref={list}>
+      {sorted.map(person => <div className="roster-row" key={person.id}>
+        <label><input type="checkbox" checked={selected.includes(person.id)} onChange={e => {
+          setSelected(current => e.target.checked ? [...current, person.id] : current.filter(id => id !== person.id));
+        }} /><span>{person.name}</span></label>
+        <Button onClick={() => { setName(person.name); setNotes(person.notes); setEditing(person.id); setBatch(false); requestAnimationFrame(() => nameInput.current?.focus()); }} aria-label={`Editar a ${person.name}`}>Editar</Button>
+      </div>)}
+    </div>}
+  </>;
   return <Modal title={start ? 'Nueva partida' : session ? 'Grupo de la sesión' : 'Nueva sesión'} onClose={onClose}>
     {start && <div className="roster-script"><Cover art={getScript(book, scriptId).art} />
       <ScriptSelect book={book} value={scriptId} onChange={setScriptId}/></div>}
@@ -156,7 +191,7 @@ export function RosterDialog({ book, sessionId, onClose, save, start, busy }) {
         const next = book.sessions.find(entry => entry.id === e.target.value);
         setChosen(e.target.value);
         setDate(next?.date ?? today());
-        if (next) setSelected(next.people);
+        if (next) setSelected(lineup(next));
       }}>
         <option value="">Nueva sesión con este grupo</option>
         {[...book.sessions].reverse().map(entry => <option key={entry.id} value={entry.id}>
@@ -164,6 +199,14 @@ export function RosterDialog({ book, sessionId, onClose, save, start, busy }) {
         </option>)}
       </select>
     </Field>}
+    {!!previous.length && <div className="form-stack">
+      <p>Partida {book.games.filter(game => game.sessionId === chosen).length + 1} · Marca quién juega. Podrás mover los asientos en el siguiente paso.</p>
+      {previous.length !== groupSession.people.length && <div className="actions">
+        <Button onClick={() => setSelected(previous)}>Última mesa · {previous.length}</Button>
+        <Button onClick={() => setSelected(groupSession.people)}>Todo el grupo · {groupSession.people.length}</Button>
+      </div>}
+      {roster}
+    </div>}
     {(!start || !chosen) && <Field label="Fecha"><input type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>}
     {!editing && <div className="step-tabs" role="group" aria-label="Agregar jugadores">
       <button type="button" aria-pressed={!batch} onClick={() => setBatch(false)}>Uno a uno</button>
@@ -182,16 +225,7 @@ export function RosterDialog({ book, sessionId, onClose, save, start, busy }) {
       {editing && <Button onClick={resetForm}>Cancelar edición</Button>}
       <Button variant="secondary" icon={editing ? Check : Plus} type="submit" disabled={!name.trim()}>{editing ? 'Aplicar edición' : 'Agregar persona'}</Button>
     </form>}
-    <div className="section-label"><Users size={16} /> {selected.length} {selected.length === 1 ? 'JUGADOR' : 'JUGADORES'}</div>
-    {!people.length && <p>Agrega a los jugadores en sentido horario. Puedes ajustar los asientos después.</p>}
-    {people.length > 0 && <div className="roster-list" ref={list}>
-      {people.map(person => <div className="roster-row" key={person.id}>
-        <label><input type="checkbox" checked={selected.includes(person.id)} onChange={e => {
-          setSelected(current => e.target.checked ? [...current, person.id] : current.filter(id => id !== person.id));
-        }} /><span>{person.name}</span></label>
-        <Button onClick={() => { setName(person.name); setNotes(person.notes); setEditing(person.id); setBatch(false); requestAnimationFrame(() => nameInput.current?.focus()); }} aria-label={`Editar a ${person.name}`}>Editar</Button>
-      </div>)}
-    </div>}
+    {!previous.length && roster}
     <Warnings items={warnings} />
     <div className="actions"><Button onClick={onClose}>Cancelar</Button>
       <Button variant="primary" disabled={busy || !date || (batch ? !!group.trim() : !!name.trim()) || !!editing || (start && !selected.length)} onClick={() => save({ scriptId, sessionId: chosen || null, people, date, selected }, start)}>

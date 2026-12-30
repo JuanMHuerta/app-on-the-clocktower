@@ -50,7 +50,9 @@ export function nightAnswer(game, task) {
   const mode = truthMode(game, actor, kind, task.player ? chosen.map(p => p.id) : []);
   const yesNo = ['yes', 'no'];
   const count = numberRange(game.seats.length);
-  const voted = lastDay(game).filter(e => e.type === 'nomination');
+  const yesterday = lastDay(game);
+  const voted = yesterday.filter(e => e.type === 'nomination');
+  const manual = yesterday.some(e => e.type === 'execution' && e.reason === 'manual');
   const alive = game.seats.filter(p => p.alive);
   const dead = game.seats.filter(p => !p.alive);
   const evilCount = list => list.filter(p => p.team === 'evil').length;
@@ -80,11 +82,13 @@ export function nightAnswer(game, task) {
       return answer('Muertos malvados', count, numberRange(possible - certain).map(n => n + certain));
     }
     case 'town_crier': {
-      const registered = anyRegistered(voted.map(e => 'minionNominated' in e ? e.minionNominated :
-        registration(game, findSeat(game, e.from), 'minion')));
+      const nominations = voted.map(e => 'minionNominated' in e ? e.minionNominated :
+        registration(game, findSeat(game, e.from), 'minion'));
+      if (manual) nominations.push(null);
+      const registered = anyRegistered(nominations);
       const names = voted.map(e => findSeat(game, e.from)?.name).filter(Boolean);
       return answer('¿Nominó un esbirro?', yesNo, registered == null ? null : registered ? 'yes' : 'no',
-        'Nominaron · ' + (names.join(', ') || 'nadie'));
+        manual ? 'Ejecución manual. Confirma las nominaciones con la mesa.' : 'Nominaron · ' + (names.join(', ') || 'nadie'));
     }
     case 'flowergirl': {
       const note = lastDay(game).findLast(e => e.type === 'ability' && e.kind === 'flowergirl');
@@ -95,7 +99,7 @@ export function nightAnswer(game, task) {
         if (!e.voterIds && e.votes !== 0 && !ghost) return null;
         return ghost;
       }));
-      const counted = note ? note.correct : registered;
+      const counted = note ? note.correct : manual && !registered ? null : registered;
       const result = counted == null ? null : counted ? 'yes' : 'no';
       return answer('¿Votó un demonio?', yesNo, result,
         result == null ? 'Revisa los votos y los registros alternativos antes de responder.' : null);

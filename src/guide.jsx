@@ -52,8 +52,8 @@ export function Help({ onClose }) {
     <p>Usa Mostrar para enseñar solo el mensaje de un jugador. Recupera el dispositivo antes de pulsar Volver al narrador. Ocultar vuelve a la mesa pública. Al amanecer, revisa las muertes antes de publicarlas.</p>
     <h3>Durante el día</h3>
     <p>El reloj comienza en cinco minutos. Suma o resta tiempo sin pausarlo. Pulsa Abrir nominaciones para pasar a la votación.</p>
-    <p>Toca a quien nomina y luego a la persona nominada. La nominación se registra al tocar el segundo asiento. Si la votación continúa, anota el total, marca los votos fantasma incluidos y pulsa Registrar votos.</p>
-    <p>Usa Preparar ejecución para confirmar a quien está en el bloque. En Vista privada puedes registrar habilidades y deshacer acciones. Pulsa Cerrar el día para pasar a la noche.</p>
+    <p>Toca a quien nomina y luego a la persona nominada. La nominación se registra al tocar el segundo asiento. Puedes anotar el total sin identificar a los votantes. Solo se descuentan los votos fantasma que marques. Usa Omitir recuento para una votación o activa Solo registrar nominaciones para anotar varias seguidas.</p>
+    <p>Usa Preparar ejecución para confirmar a quien está en el bloque. Si llevas el recuento fuera de la aplicación, usa Ejecución manual y elige a la persona ejecutada. En Vista privada puedes registrar habilidades y deshacer acciones. Pulsa Cerrar el día para pasar a la noche.</p>
     <h3>Juega sin conexión</h3>
     <p>Espera a ver «Disponible sin conexión» antes de desconectarte. Tus partidas se guardan en este navegador. Borrar sus datos también borra el historial.</p>
   </Modal>;
