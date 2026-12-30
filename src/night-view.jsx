@@ -62,7 +62,7 @@ function impairmentWarning(game, step, actor, isInfo) {
   const causes = death ? death.impairmentAtDeath ?? (death.impairedAtDeath ? ['unknown'] : []) : impairmentCauses(game, actor);
   if (!causes.length) return null;
   const details = {
-    drunk: `Es el Borrachín y cree ser ${roleName(actor.believed)}.`,
+    drunk: `Es el Borracho y cree ser ${roleName(actor.believed)}.`,
     abilityDrunk: 'Tiene ebriedad por otra habilidad.',
     marionette: 'Es la Marioneta y cree ser ' + roleName(actor.believed) + '.',
     silenced: 'Tiene la habilidad anulada.',

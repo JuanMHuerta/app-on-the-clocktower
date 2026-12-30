@@ -67,7 +67,7 @@ async function addPlayer(page, name, notes) {
 }
 
 async function noSecretDom(page, extra = []) {
-  for (const value of ['Información de esbirros', 'Borrachín', 'Habilidad gastada', 'Anotación secreta', 'Texto interno', ...extra]) {
+  for (const value of ['Información de esbirros', 'Borracho', 'Habilidad gastada', 'Anotación secreta', 'Texto interno', ...extra]) {
     assert.equal(await text(page, value).count(), 0, `Private text mounted in safe screen: ${value}`);
   }
   assert.equal(await page.locator('.private-bar, .grimoire, .night-index, .night-arrows').count(), 0);
@@ -156,12 +156,12 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     await click(page, 'Ana');
     await visible(page.locator('.place').first().filter({ hasText: 'Bea' }));
     await click(page, 'Elegir bolsa');
-    for (const role of ['Cocinero', 'Adivina', 'Monje', 'Cuervo', 'Soldado', 'Borrachín', 'Envenenador', 'Diablillo']) await click(page, role);
+    for (const role of ['Cocinero', 'Adivina', 'Monje', 'Criador de cuervos', 'Soldado', 'Borracho', 'Envenenador', 'Diablillo']) await click(page, role);
     await visible(page.getByRole('button', { name: 'Diablillo', exact: true, pressed: true }));
     assert.ok(await button(page, 'Virgen').isDisabled());
     assert.ok(await button(page, 'Reparto físico').isDisabled());
     const slot = name => page.getByRole('group', { name, exact: true });
-    const drunk = slot('Ficha que recibe el Borrachín');
+    const drunk = slot('Ficha que recibe el Borracho');
     await drunk.locator('button').click();
     await drunk.locator('.chip').filter({ hasText: 'Empática' }).click();
     assert.ok(await button(page, 'Reparto físico').isDisabled());
@@ -177,7 +177,7 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     await click(page, 'Reparto físico');
     await visible(heading(page, 'Bea'));
     assert.equal(await button(page, 'Virgen').count(), 0);
-    for (const role of ['Empática', 'Cocinero', 'Adivina', 'Monje', 'Cuervo', 'Soldado', 'Envenenador']) await click(page, role);
+    for (const role of ['Empática', 'Cocinero', 'Adivina', 'Monje', 'Criador de cuervos', 'Soldado', 'Envenenador']) await click(page, role);
     await visible(heading(page, 'Reparto completo'));
     await visible(button(page, 'Hugo').getByText('Diablillo'));
     await visible(text(page, 'Señuelo de la Adivina · Dani (Monje)'));
@@ -229,7 +229,7 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     assert.equal(await page.locator('.answer-option[aria-pressed=true]').count(), 1);
     await click(page, 'Registrar con avisos');
     await visible(heading(page, 'Bea'));
-    await visible(text(page, 'Es el Borrachín y cree ser Empática. Puedes darle una respuesta falsa.'));
+    await visible(text(page, 'Es el Borracho y cree ser Empática. Puedes darle una respuesta falsa.'));
     await click(page, 'Al azar');
     await click(page, 'Registrar con avisos');
     await visible(heading(page, 'Ciro'));
@@ -278,7 +278,7 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     if (process.env.VIGILIA_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.VIGILIA_SCREENSHOT_DIR}/table-tablet.png` });
 
     await click(page, 'Vista privada');
-    await visible(page.locator('.discussion .place').filter({ hasText: 'Borrachín' }));
+    await visible(page.locator('.discussion .place').filter({ hasText: 'Borracho' }));
     await page.getByText('Roles y estados', { exact: true }).click();
     const roster = page.locator('.day-roster');
     await visible(roster.locator('li').filter({ hasText: 'Ana' }).getByText('Veneno', { exact: true }));
@@ -455,11 +455,11 @@ test('Recovers preparation after a browser restart and rejects conflicting tab s
     await visible(page.getByRole('button', { name: 'Soldado', exact: true, pressed: true }));
     await click(page, 'Monje');
     await visible(page.getByRole('button', { name: 'Monje', exact: true, pressed: true }));
-    await click(other, 'Cuervo');
+    await click(other, 'Criador de cuervos');
     await visible(other.getByRole('alert').getByText(/Otra pestaña actualizó el grimorio/));
     await click(other, 'Recargar datos');
     await visible(other.getByRole('button', { name: 'Monje', exact: true, pressed: true }));
-    await visible(other.getByRole('button', { name: 'Cuervo', exact: true, pressed: false }));
+    await visible(other.getByRole('button', { name: 'Criador de cuervos', exact: true, pressed: false }));
   } finally {
     await context?.close();
     await rm(profile, { recursive: true, force: true });
@@ -558,9 +558,9 @@ test('Spy sees the seating circle, the public clock survives a view change and d
     await visible(page.getByRole('button', { name: 'Soldado', exact: true, pressed: true }));
     assert.equal(await button(page, 'Cocinero').isDisabled(), true);
     await click(page, 'Barón');
-    for (const role of ['Monje', 'Cuervo', 'Espía', 'Diablillo']) await click(page, role);
+    for (const role of ['Monje', 'Criador de cuervos', 'Espía', 'Diablillo']) await click(page, role);
     await click(page, 'Reparto físico');
-    for (const role of ['Soldado', 'Monje', 'Cuervo', 'Espía']) await click(page, role);
+    for (const role of ['Soldado', 'Monje', 'Criador de cuervos', 'Espía']) await click(page, role);
     await click(page, 'Empezar la primera noche');
     await click(page, 'Mostrar grimorio');
     await visible(page.locator('.spy-reveal .place').first());
@@ -615,9 +615,9 @@ test('Phone ballots preserve orientation, reject dead players, spend one ghost t
     const left = () => page.locator('.place').first().evaluate(el => el.style.left);
     const orientation = await left();
     await click(page, 'Elegir bolsa');
-    for (const role of ['Soldado', 'Monje', 'Cuervo', 'Espía', 'Diablillo']) await click(page, role);
+    for (const role of ['Soldado', 'Monje', 'Criador de cuervos', 'Espía', 'Diablillo']) await click(page, role);
     await click(page, 'Reparto físico');
-    for (const role of ['Soldado', 'Monje', 'Cuervo', 'Espía']) await click(page, role);
+    for (const role of ['Soldado', 'Monje', 'Criador de cuervos', 'Espía']) await click(page, role);
     assert.equal(await left(), orientation);
     await click(page, 'Empezar la primera noche');
     await click(page, 'Mostrar grimorio');
@@ -666,7 +666,7 @@ test('Phone ballots preserve orientation, reject dead players, spend one ghost t
       assert.ok(await button(page, name).isDisabled());
       assert.equal(await button(page, name).locator('.seat-mark').count(), 2);
     }
-    await noSecretDom(page, ['Espía', 'Monje', 'Cuervo']);
+    await noSecretDom(page, ['Espía', 'Monje', 'Criador de cuervos']);
     await noHorizontalScroll(page);
   } finally {
     await context.close();
@@ -744,9 +744,9 @@ test('Poisoning the Recluse invalidates a prepared zero and a planned Minion reg
     for (const name of ['Ana', 'Bea', 'Ciro', 'Dani', 'Eva', 'Fran']) await addPlayer(page, name);
     await click(page, 'Crear partida');
     await click(page, 'Elegir bolsa');
-    const roles = ['Bibliotecaria', 'Investigador', 'Cocinero', 'Recluso', 'Envenenador', 'Diablillo'];
+    const roles = ['Bibliotecario', 'Investigador', 'Cocinero', 'Recluso', 'Envenenador', 'Diablillo'];
     for (const role of roles) await click(page, role);
-    await choosePrepared(page.getByRole('group', { name: 'Bibliotecaria', exact: true }), 'Bibliotecaria', 'Mostrar', '0 forasteros');
+    await choosePrepared(page.getByRole('group', { name: 'Bibliotecario', exact: true }), 'Bibliotecario', 'Mostrar', '0 forasteros');
     const investigator = page.getByRole('group', { name: 'Investigador', exact: true });
     await choosePrepared(investigator, 'Investigador', 'Mostrar', 'Barón');
     await choosePrepared(investigator, 'Investigador', 'Y también a', 'Envenenador');
@@ -810,9 +810,9 @@ test('Snitch can copy the demon bluffs before the physical draw', async t => {
   await page.goto(url);
   await click(page, 'Biblioteca de guiones');
   await click(page, 'Modificar copia de Trouble Brewing');
-  await page.getByLabel('Nombre del guion').fill('Prueba de soplón');
+  await page.getByLabel('Nombre del guion').fill('Prueba de buchón');
   await page.getByLabel('Buscar personaje', { exact: true }).fill('snitch');
-  await click(page, 'Soplón');
+  await click(page, 'Buchón');
   await click(page, 'Guardar copia');
   await click(page, 'Inicio de App on the Clocktower');
   await click(page, 'Nueva partida');
@@ -821,7 +821,7 @@ test('Snitch can copy the demon bluffs before the physical draw', async t => {
   await click(page, 'Agregar lista · 8');
   await click(page, 'Crear partida');
   await click(page, 'Elegir bolsa');
-  for (const role of ['Cocinero', 'Empática', 'Monje', 'Soldado', 'Alcalde', 'Soplón', 'Envenenador', 'Diablillo']) await click(page, role);
+  for (const role of ['Cocinero', 'Empática', 'Monje', 'Soldado', 'Alcalde', 'Buchón', 'Envenenador', 'Diablillo']) await click(page, role);
   const demon = page.getByRole('group', { name: 'Coartadas del demonio' });
   const minions = page.getByRole('group', { name: 'Coartadas de los esbirros' });
   await visible(demon);
@@ -846,9 +846,9 @@ test('The Librarian remains marked as awake while choosing targets and distingui
     for (const name of ['Ana', 'Bea', 'Ciro', 'Dani', 'Eva', 'Gabi']) await addPlayer(page, name);
     await click(page, 'Crear partida');
     await click(page, 'Elegir bolsa');
-    for (const role of ['Bibliotecaria', 'Sepulturero', 'Cocinero', 'Santo', 'Espía', 'Diablillo']) await click(page, role);
+    for (const role of ['Bibliotecario', 'Sepulturero', 'Cocinero', 'Santo', 'Espía', 'Diablillo']) await click(page, role);
     await click(page, 'Reparto físico');
-    for (const role of ['Bibliotecaria', 'Sepulturero', 'Cocinero', 'Santo', 'Espía']) await click(page, role);
+    for (const role of ['Bibliotecario', 'Sepulturero', 'Cocinero', 'Santo', 'Espía']) await click(page, role);
     await click(page, 'Empezar la primera noche');
     await click(page, 'Siguiente');
     await visible(heading(page, 'Ana'));
@@ -888,9 +888,9 @@ test('The public day records a Slayer declaration and its outcome without reveal
     for (const name of ['Ana', 'Bea', 'Ciro', 'Dani', 'Eva']) await addPlayer(page, name);
     await click(page, 'Crear partida');
     await click(page, 'Elegir bolsa');
-    for (const role of ['Cazador', 'Monje', 'Cuervo', 'Espía', 'Diablillo']) await click(page, role);
+    for (const role of ['Cazador', 'Monje', 'Criador de cuervos', 'Espía', 'Diablillo']) await click(page, role);
     await click(page, 'Reparto físico');
-    for (const role of ['Cazador', 'Monje', 'Cuervo', 'Espía']) await click(page, role);
+    for (const role of ['Cazador', 'Monje', 'Criador de cuervos', 'Espía']) await click(page, role);
     await click(page, 'Empezar la primera noche');
     await click(page, 'Siguiente');
     await click(page, 'Amanecer');

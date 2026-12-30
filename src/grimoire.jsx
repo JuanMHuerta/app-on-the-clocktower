@@ -91,7 +91,7 @@ function SeatEditor({ seat, game, onClose, change }) {
   const warnings = [
     value.role && game.seats.some(other => other.id !== seat.id && other.alive && other.role === value.role) && 'Hay otro asiento vivo con ese personaje.',
     ROLES[value.role]?.team && value.team && value.team !== ROLES[value.role].team && 'La alineación difiere de la inicial del personaje.',
-    value.role === 'drunk' && ROLES[value.believed]?.type !== 'townsfolk' && 'El Borrachín suele creer que es un Aldeano.',
+    value.role === 'drunk' && ROLES[value.believed]?.type !== 'townsfolk' && 'El Borracho suele creer que es un Aldeano.',
     value.role === 'fortune_teller' && (!value.redHerring || game.seats.find(p => p.id === value.redHerring)?.team !== 'good') && 'El señuelo debe tener alineación buena.',
     value.alive !== seat.alive && 'Cambiar la vida modifica el estado actual del asiento.',
   ].filter(Boolean);

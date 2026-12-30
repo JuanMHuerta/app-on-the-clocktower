@@ -167,10 +167,10 @@ function Bag({ game, counts, edit, ready, go }) {
     })}</div>
     <SetupChoices game={game} edit={edit}/>
     {bag.includes('drunk') && <div className="role-group">
-      <h3>Ficha que recibe el Borrachín</h3>
-      <RoleSlots label="Ficha que recibe el Borrachín" value={[setup.drunkAs]}
+      <h3>Ficha que recibe el Borracho</h3>
+      <RoleSlots label="Ficha que recibe el Borracho" value={[setup.drunkAs]}
         options={rolesOfType(roles, 'townsfolk').filter(id => !bag.includes(id) && id !== setup.marionetteAs)}
-        onChange={([id]) => edit('Cambió la ficha del Borrachín', state => { state.setup.drunkAs = id; })} />
+        onChange={([id]) => edit('Cambió la ficha del Borracho', state => { state.setup.drunkAs = id; })} />
     </div>}
     {bag.includes('fortune_teller') && <div className="role-group">
       <div className="split-heading"><h3>Señuelo de la Adivina</h3>
@@ -334,7 +334,7 @@ function Draw({ game, edit, start }) {
       {!empty.length && !person && <>
         <h2>Reparto completo</h2>
         <p>La última ficha se asignó automáticamente. Toca un asiento para corregirlo.</p>
-        {setup.drunkAs && <p>B · {seats.find(p => setup.drawn[p.id] === setup.drunkAs)?.name} es el Borrachín y cree ser {roleName(setup.drunkAs)}.</p>}
+        {setup.drunkAs && <p>B · {seats.find(p => setup.drawn[p.id] === setup.drunkAs)?.name} es el Borracho y cree ser {roleName(setup.drunkAs)}.</p>}
         {seats.filter(p => setup.drawn[p.id] !== assignment(setup, p.id).role && assignment(setup, p.id).role !== 'drunk').map(p =>
           <p key={p.id}>{p.name} recibió {roleName(setup.drawn[p.id])} y es {roleName(assignment(setup, p.id).role)}.</p>)}
         {setup.redHerring && <p>Señuelo de la Adivina · {seats.find(p => p.id === setup.redHerring)?.name} ({roleName(setup.redHerringRole)})</p>}

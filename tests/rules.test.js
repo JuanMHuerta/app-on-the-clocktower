@@ -139,7 +139,7 @@ test('First-night card explanations distinguish truth, registration and impaired
   assert.match(firstNightExplanation(setup, 'washerwoman', 'chef', ['poisoner', 'imp']), /Falsa/);
   setup.bag[0] = 'drunk';
   setup.drunkAs = 'washerwoman';
-  assert.match(firstNightExplanation(setup, 'washerwoman', 'chef', ['poisoner', 'imp']), /Falsa.*Borrachín/);
+  assert.match(firstNightExplanation(setup, 'washerwoman', 'chef', ['poisoner', 'imp']), /Falsa.*Borracho/);
   assert.match(firstNightExplanation(setup, 'librarian', 0), /Falsa.*forasteros/);
 });
 

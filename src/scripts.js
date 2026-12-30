@@ -13,7 +13,7 @@ export const editions = [
 export const scriptsOf = book => [...editions, ...(book?.scripts ?? [])];
 export const getScript = (book, id = book?.preferredScript) => scriptsOf(book).find(script => script.id === id) ?? editions[0];
 export const normalize = value => value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-const aliases = { snitch: 'buchón', drunk: 'borracho', ravenkeeper: 'criador de cuervos', librarian: 'bibliotecario', goon: 'matón' };
+const aliases = { snitch: 'soplón', drunk: 'borrachín', ravenkeeper: 'cuervo', librarian: 'bibliotecaria', goon: 'matón' };
 const searchText = new Map(catalogIds.map(id => [id,
   normalize([ROLES[id].name, ROLES[id].english, id.replaceAll('_', ''), aliases[id]].join(' '))]));
 export const matchesRole = (id, query) => searchText.get(id)?.includes(normalize(query)) ?? false;

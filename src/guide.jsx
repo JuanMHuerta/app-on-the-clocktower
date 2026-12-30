@@ -46,8 +46,8 @@ export function Help({ onClose }) {
   return <Modal title="Guía del narrador" onClose={onClose}>
     <h3>Prepara la mesa</h3>
     <p>Agrega de 5 a 15 jugadores en sentido horario. Usa Girar mesa para alinear la vista. Para intercambiar dos asientos, toca ambos. En Insertar, toca a quien mueves y luego a quien quedará después.</p>
-    <p>En la bolsa, elige la ficha del Borrachín y el personaje que será el señuelo de la Adivina cuando estén en juego. Marca las fichas en el círculo de reparto. La última se asigna sola.</p>
-    <p>Antes de repartir puedes preparar la información de la Lavandera, la Bibliotecaria y el Investigador. Elige qué mostrar y a qué personajes señalar, o deja «Decidir de noche». Durante la noche revisa los nombres y los efectos antes de mostrar la respuesta.</p>
+    <p>En la bolsa, elige la ficha del Borracho y el personaje que será el señuelo de la Adivina cuando estén en juego. Marca las fichas en el círculo de reparto. La última se asigna sola.</p>
+    <p>Antes de repartir puedes preparar la información de la Lavandera, el Bibliotecario y el Investigador. Elige qué mostrar y a qué personajes señalar, o deja «Decidir de noche». Durante la noche revisa los nombres y los efectos antes de mostrar la respuesta.</p>
     <h3>Protege los secretos</h3>
     <p>Usa Mostrar para enseñar solo el mensaje de un jugador. Recupera el dispositivo antes de pulsar Volver al narrador. Ocultar vuelve a la mesa pública. Al amanecer, revisa las muertes antes de publicarlas.</p>
     <h3>Durante el día</h3>

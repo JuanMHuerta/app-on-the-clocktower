@@ -55,7 +55,7 @@ export function firstNightOptions(setup, kind) {
 // nighttime poison can change the final answer after these choices are made.
 export function firstNightExplanation(setup, kind, answer, targets = []) {
   const actor = plannedActor(setup, kind);
-  const source = actor === 'drunk' ? 'el Borrachín' : actor === 'marionette' ? 'la Marioneta' : '';
+  const source = actor === 'drunk' ? 'el Borracho' : actor === 'marionette' ? 'la Marioneta' : '';
   const table = { setup, effects: [], seats: setup.bag.map(role => ({ id: role, role })) };
   const selected = targets.filter(Boolean);
   if (answer === 0) {
@@ -96,7 +96,7 @@ export function bagProblems(game) {
     }
     problems.push(...bagRequirements(setup));
   }
-  if (bag.includes('drunk') && (!setup.drunkAs || bag.includes(setup.drunkAs))) problems.push('Elige la ficha del Borrachín.');
+  if (bag.includes('drunk') && (!setup.drunkAs || bag.includes(setup.drunkAs))) problems.push('Elige la ficha del Borracho.');
   if (bag.includes('marionette') && (!setup.marionetteAs || bag.includes(setup.marionetteAs) || setup.marionetteAs === setup.drunkAs)) problems.push('Elige la ficha de la Marioneta.');
   if (bag.includes('lunatic') && !setup.lunaticAs && !rolesOfType(bag, 'demon').length) problems.push('Elige la ficha del Lunático.');
   if (herringOptions(setup).length && !setup.redHerringRole) problems.push('Elige el señuelo de la Adivina.');
@@ -152,7 +152,7 @@ export function setupWarnings(game) {
     warnings.push('La bolsa se aparta de la distribución esperada para esta mesa.');
   }
   if (setup.bag.includes('drunk') && (ROLES[setup.drunkAs]?.type !== 'townsfolk' || setup.bag.includes(setup.drunkAs))) {
-    warnings.push('El Borrachín necesita una ficha aldeana distinta de las que ya están en la bolsa.');
+    warnings.push('El Borracho necesita una ficha aldeana distinta de las que ya están en la bolsa.');
   }
   const tokens = seats.map(p => setup.drawn[p.id]).filter(Boolean);
   if (tokens.length !== seats.length) warnings.push('Quedarán personajes sin registrar.');
