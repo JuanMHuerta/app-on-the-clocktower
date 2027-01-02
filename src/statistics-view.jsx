@@ -4,7 +4,7 @@ import { phaseLabel } from './model.js';
 import { gameStatistics } from './statistics.js';
 import './statistics.css';
 
-function duration(ms) {
+export function duration(ms) {
   if (ms == null) return 'Sin registrar';
   const seconds = Math.floor(ms / 1000);
   const hours = Math.floor(seconds / 3600);
@@ -18,13 +18,17 @@ export function StatisticsView({ game, describe }) {
   const highlights = [
     [Clock3, 'Tiempo de juego', duration(stats.duration)],
     [Moon, 'Noches / días', `${stats.nights} / ${stats.days}`],
-    [Vote, 'Nominaciones', stats.nominations],
-    [Gavel, 'Ejecuciones', stats.executions],
+    [Vote, 'Nominaciones registradas', stats.nominations || '—'],
+    [Vote, 'Recuentos registrados', game.events.filter(e => e.type === 'nomination' && e.votes != null).length || '—'],
+    [Gavel, 'Ejecuciones registradas', stats.executions || '—'],
     [Skull, 'Muertes', stats.deaths],
   ];
   return <div className="game-statistics">
     <section className="panel content-panel">
       <h2>Estadísticas de la partida</h2>
+      <p>{game.script} · {game.storyteller || 'Narrador sin registrar'} · {stats.roster.length} jugadores</p>
+      <p>Preparación · {duration(stats.prepTime)}　 Total · {duration(stats.total)}</p>
+      {stats.prepTime != null && <small>Asientos · {duration(stats.prep.seats)}　 Bolsa · {duration(stats.prep.bag)}　 Reparto · {duration(stats.prep.draw)}</small>}
       {stats.phases.length ? <dl className="statistics-highlights">{highlights.map(([Icon, label, value]) =>
         <div key={label}><dt><Icon size={17} />{label}</dt><dd>{value}</dd></div>)}</dl> :
         <p>No hay fases de juego registradas.</p>}
@@ -39,7 +43,7 @@ export function StatisticsView({ game, describe }) {
           </div>}
           <small>{row.phase === 'night'
             ? `Pasos registrados: ${row.nightActions} · Omitidos: ${row.skipped} · Muertes: ${row.deaths}`
-            : `Nominaciones: ${row.nominations} · Ejecuciones: ${row.executions} · Muertes: ${row.deaths}`}</small>
+            : `Nominaciones registradas · ${row.nominations || '—'} · Ejecuciones · ${row.executions || (game.events.some(e => e.type === 'noExecution' && e.round === row.round) ? 'Ninguna' : '—')} · Muertes: ${row.deaths}`}</small>
         </li>)}</ol>
     </section>}
     {!!stats.roster.length && <section className="panel content-panel">
@@ -48,6 +52,7 @@ export function StatisticsView({ game, describe }) {
         <li key={seat.id}>
           <strong>{seat.name}</strong>
           <div>
+            {seat.believed && seat.role !== seat.believed && <small>Creía ser {roleName(seat.believed)}</small>}
             {initial && (initial.role !== seat.role || initial.team !== seat.team) &&
               <span>{roleName(initial.role)}{initial.team ? ` · ${TEAMS[initial.team]}` : ''} → </span>}
             <span>{roleName(seat.role)}{seat.team ? ` · ${TEAMS[seat.team]}` : ''}</span>

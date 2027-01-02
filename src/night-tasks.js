@@ -156,6 +156,11 @@ export function nightTask(game, step, input = {}) {
     case 'plague_doctor': role('Habilidad para el narrador', ofType('minion')); break;
     case 'hatter': task.group = 'hatter'; break;
     case 'snitch':
+      if (first && game.setup.splitSnitchBluffs) {
+        task.snitchRecipients = living.filter(p => isMinion(p) && p.role !== 'marionette');
+      }
+      if (first) task.bluffs = outside(good).filter(id => id !== game.setup.drunkAs && id !== game.setup.marionetteAs);
+      break;
     case 'summoner':
       if (first) task.bluffs = outside(good).filter(id => id !== game.setup.drunkAs && id !== game.setup.marionetteAs);
       else {

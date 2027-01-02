@@ -5,7 +5,7 @@ import { isTraveller, normalize, travellersFor } from './scripts.js';
 import { canExile, exile, joinTraveller, leaveTraveller, travellerCard } from './travellers.js';
 import { Button, Field, Modal, RoleIcon, SeatSelect } from './ui.jsx';
 
-export function TravellerPanel({ game, change, reveal, day = false }) {
+export function TravellerPanel({ game, change, reveal, day = false, embedded = false }) {
   const [dialog, setDialog] = useState(null);
   const people = game.seats.filter(isTraveller);
   const options = day ? [] : travellersFor(game).filter(id => !people.some(p => p.role === id));
@@ -13,9 +13,9 @@ export function TravellerPanel({ game, change, reveal, day = false }) {
   const selected = people.find(p => p.id === dialog?.id);
   const close = () => setDialog(null);
   const open = (mode, p) => setDialog({ mode, id: p?.id });
-  return <section className="panel content-panel">
+  return <section className={embedded ? 'traveller-management' : 'panel content-panel'} aria-label={embedded ? 'Gestionar viajeros' : undefined}>
     <div className="split-heading">
-      <h2>Viajeros</h2>
+      {!embedded && <h2>Viajeros</h2>}
       {!day && <Button icon={Plus} disabled={!options.length || game.seats.length >= 20} onClick={() => open('join')}>Agregar viajero</Button>}
     </div>
     {!people.length && <p>Pueden llegar y salir durante la partida. Ocupan un asiento sin cambiar la bolsa.</p>}

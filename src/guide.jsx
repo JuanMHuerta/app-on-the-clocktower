@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Search } from 'lucide-react';
+import { BookOpen, ExternalLink, Search } from 'lucide-react';
 import { catalogIds, FIRST, GROUPS, LATER, ROLES, SCRIPT_FIRST, SCRIPT_LATER, SPECIAL } from './content.js';
 import { matchesRole } from './scripts.js';
 import { PairNotes } from './script-library.jsx';
@@ -34,7 +34,11 @@ export function Guide({ onClose, script }) {
           <h3>{title} · {group.length}</h3>
           {group.map(role => <div className="guide-row" key={role.id}>
             <RoleIcon role={role.id} />
-            <div><strong>{role.name}</strong> <small>{role.english}</small><p>{role.prompt}</p></div>
+            <div><strong>{role.name}</strong> <small>{role.english}</small><p>{role.prompt}</p>
+              <a className="role-source" href={role.source} target="_blank" rel="noopener noreferrer">
+                Regla oficial <ExternalLink size={13} aria-hidden="true" />
+              </a>
+            </div>
           </div>)}
         </section>;
       })}
@@ -45,15 +49,17 @@ export function Guide({ onClose, script }) {
 export function Help({ onClose }) {
   return <Modal title="Guía del narrador" onClose={onClose}>
     <h3>Prepara la mesa</h3>
-    <p>Agrega de 5 a 15 jugadores en sentido horario. Usa Girar mesa para alinear la vista. Para intercambiar dos asientos, toca ambos. En Insertar, toca a quien mueves y luego a quien quedará después.</p>
+    <p>Agrega de 5 a 15 jugadores en sentido horario. El asiento 1 queda a tu izquierda. Usa Girar jugadores para elegir quién recibe la primera ficha. Para intercambiar dos asientos, toca ambos. Para insertar, toca a quien mueves y luego el + entre los dos asientos.</p>
     <p>En la bolsa, elige la ficha del Borracho y el personaje que será el señuelo de la Adivina cuando estén en juego. Marca las fichas en el círculo de reparto. La última se asigna sola.</p>
     <p>Antes de repartir puedes preparar la información de la Lavandera, el Bibliotecario y el Investigador. Elige qué mostrar y a qué personajes señalar, o deja «Decidir de noche». Durante la noche revisa los nombres y los efectos antes de mostrar la respuesta.</p>
+    <h3>Entre partidas</h3>
+    <p>Desde Opciones de partida puedes reiniciar con la misma bolsa o una nueva. El intento se conserva en el resumen. Termina o cancela la partida para preparar otra en la misma sesión.</p>
     <h3>Protege los secretos</h3>
     <p>Usa Mostrar para enseñar solo el mensaje de un jugador. Recupera el dispositivo antes de pulsar Volver al narrador. Ocultar vuelve a la mesa pública. Al amanecer, revisa las muertes antes de publicarlas.</p>
     <h3>Durante el día</h3>
-    <p>El reloj comienza en cinco minutos. Suma o resta tiempo sin pausarlo. Pulsa Abrir nominaciones para pasar a la votación.</p>
-    <p>Toca a quien nomina y luego a la persona nominada. La nominación se registra al tocar el segundo asiento. Puedes anotar el total sin identificar a los votantes. Solo se descuentan los votos fantasma que marques. Usa Omitir recuento para una votación o activa Solo registrar nominaciones para anotar varias seguidas.</p>
-    <p>Usa Preparar ejecución para confirmar a quien está en el bloque. Si llevas el recuento fuera de la aplicación, usa Ejecución manual y elige a la persona ejecutada. En Vista privada puedes registrar habilidades y deshacer acciones. Pulsa Cerrar el día para pasar a la noche.</p>
+    <p>Toca el reloj para cambiar los minutos o ajústalo de 30 en 30 segundos. Al llegar a cero sonará una vez y seguirá en negativo. Puedes registrar una ejecución directamente desde el día.</p>
+    <p>Abre las nominaciones y toca a quien nomina y a la persona nominada. Puedes anotar el total sin identificar a los votantes. Solo se descuentan los votos fantasma que marques. Usa Omitir recuento para una votación o activa Solo registrar nominaciones para las próximas nominaciones de la sesión.</p>
+    <p>Usa Preparar ejecución para confirmar a quien está en el bloque. Si llevas el recuento fuera de la aplicación, usa Ejecutar y elige a la persona ejecutada. En Vista privada puedes registrar habilidades y deshacer acciones. Pulsa Cerrar el día para pasar a la noche.</p>
     <h3>Juega sin conexión</h3>
     <p>Espera a ver «Disponible sin conexión» antes de desconectarte. Tus partidas se guardan en este navegador. Borrar sus datos también borra el historial.</p>
   </Modal>;

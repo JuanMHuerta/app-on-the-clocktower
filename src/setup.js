@@ -190,6 +190,10 @@ export function suggestedBluffs(choices, previous = []) {
   return [...kept, ...shuffle(choices.filter(id => !kept.includes(id)))].slice(0, 3);
 }
 
+export function snitchMinionRoles(setup) {
+  return [...new Set(rolesOfType(setup.bag, 'minion'))].filter(role => role !== 'marionette');
+}
+
 // Keep each audience's information independent. A Lunatic can be shown
 // good characters in play. Real bluffs must also exclude disguised tokens.
 export function bluffPlans(setup, size) {
@@ -255,8 +259,20 @@ export function reconcileSetup(game) {
       else delete setup[key];
     }
   }
-  if (completeBag(game)) {
+  const complete = completeBag(game);
+  if (complete) {
     for (const { key, options } of plans) setup[key] = suggestedBluffs(options, setup[key]);
+  }
+  if (!setup.bag.includes('snitch')) {
+    delete setup.splitSnitchBluffs;
+    delete setup.snitchBluffsByRole;
+  } else if (setup.splitSnitchBluffs || setup.snitchBluffsByRole) {
+    const options = bluffOptions(setup);
+    setup.snitchBluffsByRole = Object.fromEntries(snitchMinionRoles(setup).map(role => {
+      const prior = setup.snitchBluffsByRole?.[role] ?? setup.snitchBluffs ?? [];
+      const valid = [...new Set(prior)].filter(id => options.includes(id));
+      return [role, complete ? suggestedBluffs(options, valid) : valid];
+    }));
   }
 }
 

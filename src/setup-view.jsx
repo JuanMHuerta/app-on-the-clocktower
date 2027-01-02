@@ -1,31 +1,42 @@
 import { cueExplanation, cueOptions } from './prep.js';
 import { newId } from './id.js';
 import { useState } from 'react';
-import { ArrowRight, ArrowLeftRight, MoveRight, Dices, Moon, UserPlus, UserMinus } from 'lucide-react';
+import { ArrowRight, Dices, FolderOpen, Moon, UserPlus, UserMinus } from 'lucide-react';
 import { roleName, rolesFor, ROLES, TYPES } from './content.js';
 import { startGame } from './model.js';
 import { bagRequirements, distribution, suggestSetup } from './bag.js';
-import { allowsDeadNominees, applyScript, getScript, scriptsOf } from './scripts.js';
+import { applyBagPreset, bagPresetsFor } from './bag-presets.js';
+import { normalize, allowsDeadNominees, applyScript, getScript, scriptsOf } from './scripts.js';
 import { interactions } from './jinxes.js';
 import { Cover, PairNotes } from './script-library.jsx';
-import { assignment, assignToken, bagProblems, bluffPlans, suggestedBluffs, completeBag, firstNightExplanation, firstNightOptions, fitsBag, herringOptions, plansComplete, reposition, physicalRoles, plannedActor, remainingTokens, reconcileSetup, rolesOfType, setupWarnings } from './setup.js';
+import { assignment, assignToken, bagProblems, bluffPlans, suggestedBluffs, snitchMinionRoles, completeBag, firstNightExplanation, firstNightOptions, fitsBag, herringOptions, plansComplete, reposition, physicalRoles, plannedActor, remainingTokens, reconcileSetup, rolesOfType, setupWarnings } from './setup.js';
 import { pairTypes } from './rules.js';
-import { Button, Field, Modal, SeatSelect, Warnings } from './ui.jsx';
-import { RotateTable, RoleSlots, TableCircle, RoleButtons, Bluffs } from './table.jsx';
+import { Button, Field, Modal, Warnings } from './ui.jsx';
+import { useTableDrop, RotateTable, RoleSlots, TableCircle, RoleButtons, Bluffs } from './table.jsx';
 
 const stages = [['seats', 'Asientos'], ['bag', 'Bolsa'], ['draw', 'Reparto']];
 
-export function SetupView({ game, book, change, onStart, onAbandon, onAddSeat }) {
+export function SetupView({ game, book, change, onStart, onAddSeat }) {
   const { seats, setup } = game;
-  const [adding, setAdding] = useState(false);
-  const [insert, setInsert] = useState(false);
   const [selected, select] = useState('');
   const [removing, setRemoving] = useState(false);
   const chosen = seats.find(seat => seat.id === selected);
-  const available = book.people.filter(person => !seats.some(seat => seat.id === person.id));
+  const [query, setQuery] = useState('');
+  const recent = new Set([...book.games].reverse().flatMap(g => g.seats.map(p => p.id)));
+  const people = new Map(book.people.map(p => [p.id, p]));
+  const available = [...new Set([...recent, ...people.keys()])].map(id => people.get(id))
+    .filter(person => person && !seats.some(seat => seat.id === person.id));
+  const matches = available.filter(p => normalize(p.name).includes(normalize(query)));
+  const duplicate = seats.some(p => normalize(p.name) === normalize(query));
+  async function add(person, before) {
+    if (await onAddSeat(person, before)) setQuery('');
+  }
+  const dragPlayer = useTableDrop(add);
   const counts = distribution(seats.length, setup);
   const [switching, setSwitching] = useState('');
+  const [choosingBag, setChoosingBag] = useState(false);
   const scripts = scriptsOf(book);
+  const presets = bagPresetsFor(book, game.scriptId ?? 'tb').filter(preset => preset.size === seats.length);
   const ready = completeBag(game) && (!herringOptions(setup).length || !!setup.redHerringRole) && plansComplete(setup);
   const stage = !counts ? 'seats' : setup.stage === 'draw' && !ready ? 'bag' : setup.stage;
   const edit = (label, apply) => change(label, draft => {
@@ -36,9 +47,9 @@ export function SetupView({ game, book, change, onStart, onAbandon, onAddSeat })
     select('');
     edit('Cambió el paso de preparación', state => { state.setup.stage = next; });
   }
-  async function move(from, to) {
-    if (await edit(insert ? 'Movió un asiento' : 'Intercambió dos asientos', state => {
-      reposition(state.seats, from, to, insert);
+  async function move(from, to, inserting = false) {
+    if (await edit(inserting ? 'Movió un asiento' : 'Intercambió dos asientos', state => {
+      reposition(state.seats, from, to, inserting);
     })) select('');
   }
   function reorder(seat) {
@@ -46,10 +57,8 @@ export function SetupView({ game, book, change, onStart, onAbandon, onAddSeat })
     return move(selected, seat.id);
   }
   return <section className="page-block setup-flow">
-    <div className="page-title"><h1>Preparar la mesa</h1>
-      {stage === 'seats' && <Button icon={UserPlus} disabled={seats.length >= 15} onClick={() => setAdding(true)}>Agregar</Button>}
-    </div>
-    {stage === 'seats' && <div className="panel setup-script">
+    <h1 className="setup-title">Preparar la mesa</h1>
+    <div className="setup-script">
       <Cover art={setup.art}/>
       <Field label="Guion de la partida">
         <select value={game.scriptId ?? 'tb'} onChange={e => {
@@ -61,7 +70,7 @@ export function SetupView({ game, book, change, onStart, onAbandon, onAddSeat })
           {scripts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </Field>
-    </div>}
+    </div>
     {switching && <Modal title="Cambiar guion" onClose={() => setSwitching('')}>
       <p>Se conservarán los asientos. Se vaciarán la bolsa, el reparto y la información preparada para «{game.script}».</p>
       <div className="actions"><Button onClick={() => setSwitching('')}>Cancelar</Button>
@@ -75,27 +84,33 @@ export function SetupView({ game, book, change, onStart, onAbandon, onAddSeat })
         <span>{i + 1}</span>{title}
       </button>)}</nav>
     {stage === 'seats' && <section className="panel flow-table seating">
-      <TableCircle seats={seats} selected={[selected]} onPick={reorder} onMove={move}>
-        <strong>{chosen?.name ?? seats.length}</strong><small>{chosen ? insert ? 'Antes de…' : 'Cambiar con…' : 'Jugadores'}</small>
+      <TableCircle seats={seats} selected={[selected]} onPick={reorder} onMove={(from, to) => move(from, to, false)} onInsert={(from, to) => move(from, to, true)}>
+        <strong>{chosen?.name ?? seats.length}</strong><small>{chosen ? 'Mover a…' : 'Jugadores'}</small>
       </TableCircle>
       <div className="flow-info">
-        <RotateTable change={change} />
-        <div className="step-tabs seat-modes" role="group" aria-label="Orden de la mesa">
-          <button aria-pressed={!insert} onClick={() => setInsert(false)}><ArrowLeftRight size={17} />Intercambiar</button>
-          <button aria-pressed={insert} onClick={() => setInsert(true)}><MoveRight size={17} />Insertar</button>
-        </div>
-        <p>{insert ? chosen ? <>Toca a quien quedará después de <strong>{chosen.name}</strong> en sentido horario.</> :
-          'Toca a quien quieres mover. Luego elige delante de quién colocarlo en sentido horario.' :
-          chosen ? <>Toca otro asiento para intercambiarlo con <strong>{chosen.name}</strong>.</> :
-          'Toca dos asientos o arrastra uno sobre otro para intercambiarlos.'}</p>
+        <h2>{game.storyteller ? 'Narra ' + game.storyteller : 'Jugadores'}</h2>
+        {seats.length < 15 && <form className="seat-search" onSubmit={e => {
+          e.preventDefault();
+          if (!query.trim() || duplicate) return;
+          add(matches.find(p => normalize(p.name) === normalize(query)) ?? { id: newId(), name: query.trim(), notes: '' });
+        }}>
+          <input aria-label="Buscar o agregar jugador" placeholder="Buscar o agregar jugador…" value={query} maxLength={60} onChange={e => setQuery(e.target.value)}/>
+          {duplicate && <small>Ya está en la mesa. Usa un apodo para otra persona.</small>}
+          <div className="chips">
+            {query.trim() && !duplicate && !matches.some(p => normalize(p.name) === normalize(query)) &&
+              <Button icon={UserPlus} type="submit">Agregar a {query.trim()}</Button>}
+            {matches.map(p => <button type="button" key={p.id} aria-label={'Sentar a ' + p.name} {...dragPlayer(p, add)}>{p.name}</button>)}
+          </div>
+        </form>}
+        <RotateTable change={edit} />
+        <p>Toca o arrastra a otro asiento para intercambiar. Elige el + entre dos personas para insertar.</p>
         {chosen && <div className="actions"><Button onClick={() => select('')}>Cancelar</Button>
           <Button icon={UserMinus} onClick={() => setRemoving(true)}>Retirar</Button></div>}
         {!counts && <p className="inline-note">Necesitas entre 5 y 15 jugadores para preparar la bolsa.</p>}
         <Button icon={ArrowRight} variant="primary" disabled={!counts} onClick={() => go('bag')}>Elegir bolsa</Button>
       </div>
-      {adding && <AddSeat available={available} seats={seats} onClose={() => setAdding(false)} onAdd={onAddSeat} />}
       {removing && chosen && <Modal title={`¿Retirar a ${chosen.name}?`} onClose={() => setRemoving(false)}>
-        <p>Se quitará su asiento y su ficha. Seguirá en el grupo de la sesión.</p>
+        <p>Se quitarán su asiento y su ficha. Podrás volver a sentar a esta persona más tarde.</p>
         <div className="actions"><Button onClick={() => setRemoving(false)}>Cancelar</Button>
           <Button variant="primary" onClick={async () => {
             if (await edit('Retiró un asiento', state => {
@@ -104,15 +119,25 @@ export function SetupView({ game, book, change, onStart, onAbandon, onAddSeat })
           }}>Retirar asiento</Button></div>
       </Modal>}
     </section>}
-    {stage === 'bag' && <Bag game={game} counts={counts} edit={edit} ready={ready} go={go} />}
+    {stage === 'bag' && <Bag game={game} counts={counts} edit={edit} ready={ready} go={go}
+      tools={presets.length > 0 && <Button icon={FolderOpen} onClick={() => setChoosingBag(true)}>Cargar bolsa guardada</Button>} />}
+    {choosingBag && <Modal title="Bolsas para esta mesa" onClose={() => setChoosingBag(false)}>
+      {setup.bag.length > 0 && <p>La bolsa elegida reemplazará la preparación y el reparto de esta partida.</p>}
+      <div className="records">{presets.map(preset => <button className="list-row" type="button" key={preset.id}
+        onClick={async () => {
+          if (await edit('Cargó la bolsa «' + preset.name + '»', state => applyBagPreset(state, preset))) setChoosingBag(false);
+        }}>
+        <span><strong>{preset.name}</strong><small>{preset.setup.bag.map(roleName).join(' · ')}</small></span>
+        <ArrowRight size={18} aria-hidden="true" />
+      </button>)}</div>
+    </Modal>}
     {stage === 'draw' && <Draw game={game} edit={edit} start={async () => {
       if (await change('Inició la partida', startGame)) onStart();
     }} />}
-    <div className="game-footer actions"><Button onClick={onAbandon}>Abandonar preparación</Button></div>
   </section>;
 }
 
-function Bag({ game, counts, edit, ready, go }) {
+export function Bag({ game, counts, edit, ready, go, tools }) {
   const { setup, seats } = game;
   const { bag } = setup;
   const size = seats.length;
@@ -125,6 +150,7 @@ function Bag({ game, counts, edit, ready, go }) {
     if (proposal) edit('Generó una bolsa', state => {
       Object.assign(state.setup, proposal, { firstNight: {}, bluffs: [], snitchBluffs: [], summonerBluffs: [], lunaticBluffs: [], freeCounts: false,
         redHerringRole: '', redHerring: '', drawn: {}, links: {}, cues: {}, lunaticAs: proposal.lunaticAs ?? '' });
+      delete state.setup.snitchBluffsByRole;
     });
   };
   function toggle(id) {
@@ -146,11 +172,10 @@ function Bag({ game, counts, edit, ready, go }) {
   const mustReduce = baron ? rolesOfType(bag, 'outsider').length > counts.outsider - 2 :
     rolesOfType(bag, 'townsfolk').length > counts.townsfolk - 2;
   return <section className="panel content-panel bag-panel">
-    <div className="section-label">{game.script}</div>
+    <div className="bag-catalog">
     <div className="split-heading"><h2>Bolsa · {bag.length}/{size}</h2>
-      <Button icon={Dices} onClick={suggest}>Sugerir bolsa</Button></div>
+      <div className="actions">{tools}<Button icon={Dices} onClick={suggest}>Sugerir bolsa</Button></div></div>
     {noSuggestion && <p className="inline-note">No se encontró una distribución para {size} residentes con este guion. Revisa los cupos o elige los personajes a mano.</p>}
-    <BagOptions setup={setup} size={size} edit={edit} />
     {!!incompatible.length && <p className="inline-note">No combines en la bolsa {incompatible.map(pair => roleName(pair.a) + ' y ' + roleName(pair.b)).join(', ')}.</p>}
     {excess && !setup.freeCounts && <p className="inline-note">Retira los personajes que superen el cupo o genera una bolsa nueva.</p>}
     <div className="role-groups">{Object.entries(TYPES).map(([type, title]) => {
@@ -165,6 +190,9 @@ function Bag({ game, counts, edit, ready, go }) {
           {mustReduce && ' Quita los forasteros extra antes de retirar al Barón.'}</p>}
       </div>;
     })}</div>
+    </div>
+    <div className="bag-settings">
+    <BagOptions setup={setup} size={size} edit={edit} />
     <SetupChoices game={game} edit={edit}/>
     {bag.includes('drunk') && <div className="role-group">
       <h3>Ficha que recibe el Borracho</h3>
@@ -178,28 +206,57 @@ function Bag({ game, counts, edit, ready, go }) {
           const choices = herringOptions(state.setup);
           state.setup.redHerringRole = choices[Math.floor(Math.random() * choices.length)];
         })}>Al azar</Button></div>
-      <RoleSlots compact label="Señuelo de la Adivina" value={[setup.redHerringRole]} options={herringOptions(setup)}
+      <RoleSlots label="Señuelo de la Adivina" value={[setup.redHerringRole]} options={herringOptions(setup)}
         describe={() => 'Personaje bueno · puede registrar como demonio para la Adivina.'}
         onChange={([id]) => edit('Eligió el señuelo', state => { state.setup.redHerringRole = id; })} />
     </div>}
-    {completeBag(game) && bluffPlans(setup, size).map(({ key, label, options }) => {
-      const set = value => edit('Cambió las coartadas', state => { state.setup[key] = value; });
-      return <div className="role-group" key={key}>
-        <div className="split-heading"><h3>{label}</h3>
-          <div className="actions"><Button icon={Dices} aria-label={'Sugerir ' + label.toLowerCase()} disabled={options.length < 2}
-            onClick={() => set(suggestedBluffs(options))}>Al azar</Button>
-          {key === 'snitchBluffs' && <Button disabled={!setup.bluffs?.length || setup.bluffs.some(id => !options.includes(id))}
-            onClick={() => set([...setup.bluffs])}>Copiar demonio</Button>}</div></div>
-        <Bluffs label={label} options={options} value={setup[key] ?? []} onChange={set}
-          describe={id => bag.includes(id) ? 'En juego · puede mostrarse como coartada ficticia.' : 'Fuera de juego · coartada disponible.'} />
-      </div>;
-    })}
+    {completeBag(game) && bluffPlans(setup, size).map(plan => <BagBluffs key={plan.key} plan={plan} setup={setup} edit={edit} />)}
     {completeBag(game) && <FirstNightPrep setup={setup} edit={edit} />}
     {!ready && <div className="bag-missing" role="status"><strong>Para continuar</strong>
       <ul>{bagProblems(game).map(problem => <li key={problem}>{problem}</li>)}</ul>
     </div>}
-    <Button icon={ArrowRight} variant="primary" disabled={!ready} onClick={() => go('draw')}>Reparto físico</Button>
+    {go && <Button icon={ArrowRight} variant="primary" disabled={!ready} onClick={() => go('draw')}>Reparto físico</Button>}
+    </div>
   </section>;
+}
+
+function BagBluffs({ plan, setup, edit }) {
+  const { key, label, options } = plan;
+  const snitch = key === 'snitchBluffs';
+  const minions = snitch ? snitchMinionRoles(setup) : [];
+  const split = snitch && setup.splitSnitchBluffs;
+  function editor(title, value, change) {
+    return <>
+      <div className="split-heading">
+        {split && <strong>{title}</strong>}
+        <div className="actions">
+          <Button icon={Dices} aria-label={'Sugerir ' + title.toLowerCase()} disabled={options.length < 2}
+            onClick={() => change(suggestedBluffs(options))}>Al azar</Button>
+          {snitch && <Button disabled={!setup.bluffs?.length || setup.bluffs.some(id => !options.includes(id))}
+            onClick={() => change([...setup.bluffs])}>Copiar demonio</Button>}
+        </div>
+      </div>
+      <Bluffs label={title} options={options} value={value ?? []} onChange={change} />
+    </>;
+  }
+  return <div className="role-group">
+    <h3>{label}</h3>
+    {minions.length > 0 && <Field label="Reparto de coartadas">
+      <select value={split ? 'individual' : 'shared'} onChange={e => {
+        const individual = e.target.value === 'individual';
+        edit('Cambió el reparto de coartadas del Buchón', state => { state.setup.splitSnitchBluffs = individual; });
+      }}>
+        <option value="shared">Las mismas para todos</option>
+        <option value="individual">Por esbirro</option>
+      </select>
+    </Field>}
+    {split ? minions.map(role => <div className="night-plan" key={role}>
+      {editor('Coartadas · ' + roleName(role), setup.snitchBluffsByRole?.[role], value =>
+        edit('Cambió las coartadas de ' + roleName(role), state => {
+          state.setup.snitchBluffsByRole = { ...state.setup.snitchBluffsByRole, [role]: value };
+        }))}
+    </div>) : editor(label, setup[key], value => edit('Cambió las coartadas', state => { state.setup[key] = value; }))}
+  </div>;
 }
 
 function FirstNightPrep({ setup, edit }) {
@@ -297,9 +354,9 @@ function Draw({ game, edit, start }) {
   const exchanging = swapping && !!token;
   const available = [...new Set(remainingTokens(setup))];
   const errors = setupWarnings(game);
-  async function assign(id) {
-    const next = seats.slice(seats.indexOf(person) + 1).find(p => !setup.drawn[p.id]);
-    if (await edit('Registró una ficha', state => assignToken(state, person.id, id))) {
+  async function assign(id, to = person.id) {
+    const next = seats.slice(seats.findIndex(p => p.id === to) + 1).find(p => !setup.drawn[p.id]);
+    if (await edit('Registró una ficha', state => assignToken(state, to, id))) {
       setFocus(empty.length > 2 ? next?.id ?? '' : '');
       swap(false);
     }
@@ -313,7 +370,7 @@ function Draw({ game, edit, start }) {
     setFocus(person?.id === seat.id ? '' : seat.id);
   }
   return <section className="panel flow-table">
-    <TableCircle seats={seats.map(p => ({ ...p, role: setup.drawn[p.id] }))} roles onPick={pick}
+    <TableCircle seats={seats.map(p => ({ ...p, role: setup.drawn[p.id] }))} roles dropZone onPick={pick}
       allowed={exchanging ? seats.filter(p => p !== person && setup.drawn[p.id]).map(p => p.id) : undefined}
       selected={person ? [person.id] : []} marker={p => assignment(setup, p.id).role !== p.role && p.role ? ({ drunk: 'B', marionette: 'M', lunatic: 'L' })[assignment(setup, p.id).role] || 'D' : ''}>
       <strong>{seats.length - empty.length}/{seats.length}</strong><small>Fichas</small>
@@ -324,7 +381,7 @@ function Draw({ game, edit, start }) {
         {token && <p>{roleName(token)}{assignment(setup, person.id).role !== token && ' · En realidad ' + roleName(assignment(setup, person.id).role)}</p>}
         {exchanging ? <><p>Toca el asiento con el que quieres intercambiar fichas.</p>
           <Button onClick={() => swap(false)}>Cancelar</Button></> : <>
-          {available.length > 0 && <RoleButtons roles={available} onPick={assign} />}
+          {available.length > 0 && <RoleButtons roles={available} onPick={assign} onDrop={assign} />}
           {token && <div className="actions">
             <Button onClick={() => setFocus('')}>Volver</Button>
             <Button disabled={Object.keys(setup.drawn).length < 2} onClick={() => swap(true)}>Intercambiar fichas</Button>
@@ -343,32 +400,6 @@ function Draw({ game, edit, start }) {
       </>}
     </div>
   </section>;
-}
-
-function AddSeat({ available, seats, onClose, onAdd }) {
-  const [candidate, setCandidate] = useState('');
-  const [name, setName] = useState('');
-  const [saving, setSaving] = useState(false);
-  const person = available.find(value => value.id === candidate);
-  const duplicate = seats.some(seat => seat.name.toLowerCase() === (person?.name || name.trim()).toLowerCase());
-  return <Modal title="Agregar asiento" onClose={onClose}>
-    <p>El jugador también quedará en el grupo de esta sesión.</p>
-    <form className="form-stack" onSubmit={async e => {
-      e.preventDefault();
-      if (saving || (!person && !name.trim())) return;
-      setSaving(true);
-      if (await onAdd(person ?? { id: newId(), name: name.trim(), notes: '' })) onClose();
-      else setSaving(false);
-    }}>
-      {!!available.length && <Field label="Jugador guardado">
-        <SeatSelect seats={available} value={candidate} onChange={setCandidate} blank="Crear jugador" />
-      </Field>}
-      {!person && <Field label="Nombre"><input maxLength={60} value={name} onChange={e => setName(e.target.value)} /></Field>}
-      {duplicate && <Warnings items={['Ya hay un asiento con ese nombre. Usa un apodo para distinguirlos.']} />}
-      <div className="actions"><Button onClick={onClose}>Cancelar</Button>
-        <Button variant="primary" type="submit" disabled={saving || (!person && !name.trim())}>Agregar asiento</Button></div>
-    </form>
-  </Modal>;
 }
 
 function BagOptions({ setup, size, edit }) {

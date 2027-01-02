@@ -79,10 +79,10 @@ export function Modal({ title, children, onClose }) {
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  return <dialog ref={ref} aria-labelledby={titleId} onCancel={e => { e.preventDefault(); onClose(); }} className="modal">
+  return <dialog ref={ref} aria-labelledby={titleId} onCancel={e => { e.preventDefault(); onClose?.(); }} className="modal">
     <div className="modal-top">
       <h2 id={titleId}>{title}</h2>
-      <button className="icon-button" onClick={onClose} aria-label="Cerrar"><X size={20} /></button>
+      {onClose && <button className="icon-button" onClick={onClose} aria-label="Cerrar"><X size={20} /></button>}
       {hide && <button className="icon-button mask" onClick={hide} aria-label="Ocultar grimorio"><EyeOff size={19} /></button>}
     </div>
     {error && <div className="notice warning" role="alert">{error}</div>}

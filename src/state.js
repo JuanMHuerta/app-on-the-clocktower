@@ -186,30 +186,35 @@ export function registeredTeams(game, seat) {
 }
 
 export function effectLabels(game, seat) {
-  const labels = [];
+  return seatEffects(game, seat).map(effect => effect.label);
+}
+
+export function seatEffects(game, seat) {
+  const effects = new Map();
+  const add = (kind, label) => effects.set(label, { kind, label });
   const status = states(game, seat);
-  if (status.some(id => ['drunk', 'manualDrunk', 'abilityDrunk'].includes(id))) labels.push('Ebriedad');
-  if (status.includes('poison')) labels.push('Veneno');
-  if (status.includes('silenced')) labels.push('Sin habilidad');
-  if (guarded(game, seat)) labels.push('Protegido del demonio');
-  if (game.seats.some(actor => actor.redHerring === seat.id)) labels.push('Señuelo');
-  if (seat.gained) labels.push('Habilidad de ' + roleName(seat.gained));
-  if (seat.extraAbility) labels.push('Habilidad de ' + roleName(seat.extraAbility));
-  if (seat.link) labels.push('Vínculo con ' + (findSeat(game, seat.link)?.name ?? '—'));
-  if (seat.secret) labels.push(seat.secret);
-  if (seat.feignsDeath) labels.push('Sigue vivo como Zombuul');
-  if (seat.carriesMonster) labels.push('Lleva al Pequeño Monstruo');
-  if (seat.charged) labels.push('Po cargado');
+  if (status.some(id => ['drunk', 'manualDrunk', 'abilityDrunk'].includes(id))) add('drunk', 'Ebriedad');
+  if (status.includes('poison')) add('poison', 'Veneno');
+  if (status.includes('silenced')) add('silenced', 'Sin habilidad');
+  if (guarded(game, seat)) add('guard', 'Protegido del demonio');
+  if (game.seats.some(actor => actor.redHerring === seat.id)) add('herring', 'Señuelo');
+  if (seat.gained) add('gained', 'Habilidad de ' + roleName(seat.gained));
+  if (seat.extraAbility) add('gained', 'Habilidad de ' + roleName(seat.extraAbility));
+  if (seat.link) add('link', 'Vínculo con ' + (findSeat(game, seat.link)?.name ?? '—'));
+  if (seat.secret) add('secret', seat.secret);
+  if (seat.feignsDeath) add('feign', 'Sigue vivo como Zombuul');
+  if (seat.carriesMonster) add('monster', 'Lleva al Pequeño Monstruo');
+  if (seat.charged) add('charged', 'Po cargado');
   for (const effect of game.effects.filter(e => e.target === seat.id)) {
     const alias = { butler: 'Voto del Mayordomo', witch: 'Maldición', innkeeper_guard: 'Protección del Posadero',
       bone_collector: 'Habilidad recuperada hasta el anochecer', bureaucrat: 'Voto triple', thief: 'Voto negativo',
       devils_advocate: 'A salvo de ejecución', retained: 'Conserva la habilidad', exorcist: 'Exorcismo',
       cerenovus: 'Locura · ' + roleName(effect.role), sober: 'Sobrio y sano', double: 'Actúa dos veces', madness: 'Locura' };
     if (['monk', ...poisonKinds, ...drunkKinds].includes(effect.kind)) continue;
-    labels.push(effect.label || alias[effect.kind] || roleName(effect.kind));
+    add(effect.kind, effect.label || alias[effect.kind] || roleName(effect.kind));
   }
-  if (seat.role === 'beggar') labels.push('Fichas recibidas · ' + (seat.tokens || 0));
-  if (seat.used) labels.push('Habilidad gastada');
-  if (seat.notice?.round >= game.round && !game.nightActions[`${seat.notice.kind}/${seat.id}`]) labels.push(`Informar cambio a ${roleName(seat.role)}`);
-  return unique(labels);
+  if (seat.role === 'beggar') add('tokens', 'Fichas recibidas · ' + (seat.tokens || 0));
+  if (seat.used) add('used', 'Habilidad gastada');
+  if (seat.notice?.round >= game.round && !game.nightActions[`${seat.notice.kind}/${seat.id}`]) add('notice', `Informar cambio a ${roleName(seat.role)}`);
+  return [...effects.values()];
 }

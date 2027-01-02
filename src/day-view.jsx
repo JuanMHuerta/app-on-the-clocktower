@@ -1,108 +1,60 @@
 import { useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, ArrowDownLeft, Check, CircleDot, Crosshair, Ghost, Minus, Moon, NotebookPen, Plus, Skull, Swords, Vote, LockKeyhole, Undo2 } from 'lucide-react';
+import { ArrowRight, Check, CircleDot, Crosshair, Edit3, Ghost, Minus, Moon, Sparkles, NotebookPen, Plus, Skull, Swords, Vote, LockKeyhole, Undo2 } from 'lucide-react';
 import { TravellerPanel } from './traveller-view.jsx';
+import { dayActions } from './day-actions.js';
 import { DayPowers } from './day-powers.jsx';
 import { ballotOptions, bishopNeedsNomination, countBallot, narrator, presiding, voteWeight } from './ballots.js';
 import { allowsDeadNominees, isTraveller } from './scripts.js';
 import { roleName, rolesFor } from './content.js';
-import { amendEvent, phaseLabel, nameOf } from './model.js';
-import { activeRole, ballotLimit, canSurviveExecution, protection, effectLabels, event, execute, executions, findSeat, impaired, kill, nominate, nominationOptions, nominationWarnings, pendingVoteProblems, recordVote, voteStats, playersAlive, scenes, skipVote, slay, voteStanding } from './rules.js';
-import { Badge, Button, Field, Modal, RoleIcon, SeatSelect, Warnings } from './ui.jsx';
+import { amendEvent, nameOf } from './model.js';
+import { activeRole, ballotLimit, canSurviveExecution, protection, event, execute, executions, findSeat, impaired, kill, nominate, nominationOptions, nominationWarnings, pendingVoteProblems, recordVote, voteStats, playersAlive, scenes, skipVote, slay, voteStanding } from './rules.js';
+import { Badge, Button, Field, Modal, SeatSelect, Warnings } from './ui.jsx';
 import { usePending } from './pending.js';
 
-import { TableCircle } from './table.jsx';
-import { DayTimer } from './timer.jsx';
+import { MarkedTable, TableCircle, ghostLabel } from './table.jsx';
+import { SeatEditor } from './grimoire.jsx';
+import { DayClock, stopClock } from './timer.jsx';
 
-const modeLabels = { nomination: 'Nominación', execution: 'Ejecución', death: 'Muerte', note: 'Evento' };
-const modeIcons = { nomination: Vote, execution: Swords, death: Skull, note: NotebookPen };
-export const ghostLabel = { available: 'Disponible', used: 'Usado', unknown: 'Sin confirmar' };
+const modeLabels = { nomination: 'Nominación', execution: 'Ejecución', death: 'Muerte', note: 'Evento', inspect: 'Asientos' };
+const modeIcons = { nomination: Vote, death: Skull, note: NotebookPen, inspect: Edit3 };
 const initial = { from: '', to: '', register: false, note: '' };
 
-const marks = [
-  { kind: 'outgoing', label: 'Nominó', Icon: ArrowUpRight },
-  { kind: 'incoming', label: 'Nominado', Icon: ArrowDownLeft },
-  { kind: 'block', label: 'En el bloque', Icon: Swords },
-];
-
-export function MarkedTable({ voted, block, ...props }) {
-  function badges(seat) {
-    return [voted.some(e => e.from === seat.id) && marks[0], voted.some(e => e.to === seat.id) && marks[1],
-      seat.id === block && marks[2]].filter(Boolean);
-  }
-  return <div className="day-map">
-    <TableCircle {...props} badges={badges} />
-    {!!voted.length && <div className="map-key">{marks.filter(m => m.kind !== 'block' || block).map(({ kind, label, Icon }) =>
-      <span key={kind}><i className={'seat-mark ' + kind}><Icon size={13} /></i>{label}</span>)}</div>}
-  </div>;
-}
-
-export function DayView({ game, change, advance, onPrivate, reveal, onUndoNomination }) {
-  const voting = game.dayStage === 'voting' || scenes(game).some(e => ['nomination', 'execution'].includes(e.type));
+export function DayView({ game, change, advance, onPrivate, reveal, onUndoNomination, recordNominationVotes, onRecordingChange, busy }) {
+  const dayEvents = scenes(game);
+  const voting = game.dayStage === 'voting' || dayEvents.some(e => e.type === 'nomination');
+  const [powersOpen, setPowersOpen] = useState(false);
   const [shotOpen, setShotOpen] = useState(false);
+  const [savingRecording, setSavingRecording] = useState(null);
   const [pending, saveDraft, , pendingError] = usePending(`vigilia/day/${game.id}/${game.round}`, {});
   const stats = voteStats(game);
   const standing = voteStanding(game);
   const executed = executions(game).length;
-  const done = executed > 0 && !(executed === 1 && scenes(game).some(e => e.butcher && e.type === 'nomination'));
+  const closed = executed > 0 && !(executed === 1 && dayEvents.some(e => e.butcher && e.type === 'nomination'));
   const dead = game.seats.filter(p => !p.alive);
   const privateTable = !onPrivate;
-  const statusBySeat = privateTable ? new Map(game.seats.map(seat => [seat.id, effectLabels(game, seat)])) : null;
-  const manualExecution = !done && <Button icon={onPrivate ? LockKeyhole : Swords} onClick={() => {
-    saveDraft({ mode: 'execution', execution: { manual: true, to: '' } });
-    if (onPrivate) onPrivate();
-  }}>Ejecución manual</Button>;
+  const [editing, setEditing] = useState(null);
+  const selected = findSeat(game, editing);
+
   async function openVoting() {
     if (await change('Abrió las nominaciones', state => {
+      stopClock(state);
       state.dayStage = 'voting';
       event(state, 'nominationsOpened', {});
-    })) window.scrollTo(0, 0);
+    })) saveDraft({ mode: 'nomination' });
   }
-  return <section className="page-block day-play" aria-label={onPrivate ? 'Vista pública' : 'Acciones del día'}>
-    <div className="page-title">
-      <div><small className="section-label">{voting ? 'Votación y ejecución' : 'Conversación'}</small><h1>{phaseLabel(game)}</h1></div>
-      <div className="actions day-commands">
-        {onUndoNomination && <Button icon={Undo2} onClick={onUndoNomination}>Deshacer nominación</Button>}
-        {(game.hasSlayer ?? rolesFor(game).includes('slayer')) && <Button icon={Crosshair} onClick={() => setShotOpen(true)} disabled={!stats.living}>Disparo</Button>}
-        {onPrivate && <Button icon={LockKeyhole} onClick={() => {
-          if (voting && pending.publicNomination?.from) {
-            saveDraft({ mode: 'nomination', nomination: pending.publicNomination, publicNomination: initial });
-          }
-          onPrivate();
-        }}>Vista privada</Button>}
-      </div>
-    </div>
-    <div className="day-counts">
-      <div><strong>{stats.living}</strong>Vivos</div>
-      <div><strong>{done ? '—' : stats.required}</strong>{!done && standing.high != null ? 'Para superar' : 'Para ejecutar'}</div>
-      <div><strong>{stats.available}</strong>Votos disponibles</div>
-    </div>
-    {stats.voudon && <p className="inline-note">Votan el Vudú y los muertos. No se gastan fichas fantasma.</p>}
-    {voting && !done && <div className="split-heading ballot-controls">
-      <label className="check-line"><input type="checkbox" checked={!!pending.external}
-        onChange={e => saveDraft({ external: e.target.checked })} /> Solo registrar nominaciones</label>
-      {manualExecution}
-    </div>}
-    {voting || (privateTable && pending.mode === 'execution') ? <Voting game={game} stats={stats} standing={standing} change={change} onPrivate={onPrivate}
-      pending={pending} saveDraft={saveDraft} pendingError={pendingError} statusBySeat={statusBySeat} /> :
-      <DayTimer game={game} roles={privateTable} marker={statusBySeat ? p => statusBySeat.get(p.id).length ? '!' : '' : undefined}>
-        <Button variant="primary" icon={Vote} onClick={openVoting}>Abrir nominaciones</Button>
-        {manualExecution}
-      </DayTimer>}
+
+  async function changeRecording(e) {
+    const enabled = !e.target.checked;
+    setSavingRecording(enabled);
+    try {
+      await onRecordingChange(enabled);
+    } finally {
+      setSavingRecording(null);
+    }
+  }
+
+  const extras = <>
     <TravellerPanel game={game} change={change} day />
-    {privateTable && <DayPowers game={game} change={change} reveal={reveal} />}
-    {privateTable && <details className="panel content-panel day-roster">
-      <summary>Roles y estados</summary>
-      <ul>{game.seats.map(seat => <li key={seat.id}>
-        <RoleIcon role={seat.role} size={18} />
-        <div>
-          <strong>{seat.name}</strong>
-          <span>{roleName(seat.role)} · {seat.alive ? 'Vivo' : 'Muerto'}</span>
-          {seat.believed && seat.believed !== seat.role && <small>Cree ser {roleName(seat.believed)}</small>}
-          {!!statusBySeat.get(seat.id).length && <small>{statusBySeat.get(seat.id).join(' · ')}</small>}
-        </div>
-      </li>)}</ul>
-    </details>}
-    <Button icon={Moon} variant={done ? 'primary' : 'secondary'} onClick={advance}>Cerrar el día</Button>
     {!!dead.length && <section className="panel content-panel ghost-panel">
       <h3><Ghost size={18} /> Votos fantasma</h3>
       <div className="ghost-grid">{dead.map(seat =>
@@ -116,8 +68,30 @@ export function DayView({ game, change, advance, onPrivate, reveal, onUndoNomina
           })}>
           <span>{seat.name}</span><small>{ghostLabel[seat.ghost ?? 'unknown']}</small>
         </button>)}</div>
-      <p>Toca un nombre para corregir el estado de su voto.</p>
     </section>}
+  </>;
+  return <section className="page-block day-play" aria-label={onPrivate ? 'Vista pública' : 'Acciones del día'}>
+    <DayWorkspace game={game} stats={stats} standing={standing} change={change} onPrivate={onPrivate} voting={voting}
+      pending={pending} saveDraft={saveDraft} pendingError={pendingError} recordNominationVotes={recordNominationVotes}
+      savingRecording={savingRecording !== null}
+      onSeat={privateTable ? seat => setEditing(seat.id) : undefined} extras={extras}
+      actions={<>
+        {advance && closed && <div className="day-next"><Button icon={Moon} variant="primary" onClick={advance}>Empezar la noche</Button></div>}
+        {!closed && !voting && <Button icon={Vote} onClick={openVoting}>Abrir nominaciones</Button>}
+        {(game.hasSlayer ?? rolesFor(game).includes('slayer')) && <Button icon={Crosshair}
+          onClick={() => setShotOpen(true)} disabled={!stats.living}>Disparo</Button>}
+        {privateTable && dayActions(game).length > 0 && <Button icon={Sparkles}
+          onClick={() => setPowersOpen(true)}>Poderes del día</Button>}
+        {onUndoNomination && <Button icon={Undo2} onClick={onUndoNomination}>Deshacer nominación</Button>}
+        {advance && !closed && <Button icon={Moon} onClick={advance}>Cerrar el día</Button>}
+      </>}
+      recording={<label className="check-line day-recording">
+        <input type="checkbox" checked={!(savingRecording ?? recordNominationVotes)} disabled={busy || savingRecording !== null} onChange={changeRecording} />
+        <span>Solo registrar nominaciones <small>Toda la sesión</small></span>
+      </label>}
+    />
+    {privateTable && <DayPowers open={powersOpen} game={game} change={change} reveal={reveal} onClose={() => setPowersOpen(false)} />}
+    {selected && privateTable && <SeatEditor seat={selected} game={game} onClose={() => setEditing(null)} change={change} />}
     {shotOpen && <ShotDialog game={game} change={change} privateTable={privateTable} onClose={() => setShotOpen(false)} />}
   </section>;
 }
@@ -179,7 +153,8 @@ function ShotDialog({ game, change, privateTable, onClose }) {
   </Modal>;
 }
 
-function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, pendingError, statusBySeat }) {
+function DayWorkspace({ actions, recording, extras, game, stats, standing, change, onPrivate, onSeat, voting,
+  pending, saveDraft, pendingError, recordNominationVotes, savingRecording }) {
   const [submitting, setSubmitting] = useState(false);
   const voted = scenes(game).filter(entry => entry.type === 'nomination');
   const executed = executions(game);
@@ -192,12 +167,14 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
   const ballot = useRef(null);
   const staleExecution = pending.mode === 'execution' &&
     (closed || (!pending.execution?.manual && (!block || pending.execution?.to !== block)));
-  const mode = onPrivate || pending.mode === 'slayer' || staleExecution
-    ? 'nomination' : pending.mode ?? 'nomination';
-  const draftKey = onPrivate ? 'publicNomination' : mode;
+  const canNominate = voting && !closed;
+  const privateAction = !onPrivate && ['inspect', 'death', 'note'].includes(pending.mode);
+  const mode = pending.mode === 'execution' && !staleExecution ? 'execution' :
+    privateAction ? pending.mode : canNominate ? 'nomination' : 'inspect';
+  const draftKey = mode;
   // Recover drafts saved before actions had independent fields.
   const legacy = !onPrivate && !pending.mode && 'from' in pending;
-  const saved = pending[draftKey] ?? (legacy ? pending : {});
+  const saved = pending[draftKey] ?? (mode === 'nomination' && pending.publicNomination || (legacy ? pending : {}));
   const nominators = nominationOptions(game, 'from');
   const nominees = nominationOptions(game, 'to');
   const invalid = mode === 'nomination' && (closed || (saved.from && !nominators.some(p => p.id === saved.from)) ||
@@ -223,6 +200,7 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
     findSeat(game, effect.source)?.alive && !impaired(game, findSeat(game, effect.source)));
   const from = draft.from === narrator.id ? narrator : findSeat(game, draft.from);
   const target = findSeat(game, draft.to);
+  const candidates = game.seats.filter(p => !isTraveller(p) && (p.alive || allowsDeadNominees(game)) && (!extra || extra.to === p.id));
   const nominationProblems = mode === 'nomination' && from && target ? nominationWarnings(game, draft.from, draft.to, null) : [];
   const warnings = [
     ...nominationProblems,
@@ -231,7 +209,7 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
   ].filter(Boolean);
   const valid = mode === 'note' ? draft.note.trim() : target &&
     (mode !== 'nomination' || (from && !nominationProblems.length)) &&
-    (mode !== 'execution' || !closed) &&
+    (mode !== 'execution' || !closed && (!draft.manual || candidates.includes(target))) &&
     (mode !== 'death' || target.alive);
 
   async function submit(e) {
@@ -242,7 +220,8 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
       const before = state.events.length;
       if (mode === 'execution') {
         if (!draft.manual && voteStanding(state).nominee !== target.id) throw new Error('Revisa el resultado de la votación.');
-        const replacement = draft.scapegoat && activeRole(state, 'scapegoat');
+        stopClock(state);
+        const replacement = !onPrivate && draft.scapegoat && activeRole(state, 'scapegoat');
         const ballot = scenes(state).findLast(e => e.type === 'nomination' && e.to === target.id);
         if (!draft.manual && ballot?.evilOnly) {
           ballot.pardoned = true;
@@ -267,49 +246,47 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
     }
   }
 
-  if (mode === 'execution') {
-    const cancel = () => switchMode('nomination');
-    const scapegoat = activeRole(game, 'scapegoat');
-    const candidates = game.seats.filter(p => !isTraveller(p) && (p.alive || allowsDeadNominees(game)) && (!extra || extra.to === p.id));
-    return <Modal title={draft.manual ? 'Ejecución manual' : 'Ejecutar a ' + target.name} onClose={cancel}>
+  const scapegoat = mode === 'execution' && !onPrivate && activeRole(game, 'scapegoat');
+  const executionForm = mode === 'execution' && <>
+      <h2>{draft.manual ? 'Ejecución manual' : 'Ejecutar a ' + target.name}</h2>
       {draft.manual && <>
         <Field label="Persona ejecutada" hint="Puedes registrar la ejecución sin anotar nominaciones ni votos.">
           <SeatSelect seats={candidates} value={draft.to} onChange={to => update({ to, survives: false, scapegoat: false })} />
         </Field>
+        {onPrivate && <small>Abre el grimorio para resolver habilidades antes de confirmar.</small>}
         {block && <p>En el bloque · {nameOf(game, block)} ({standing.high} votos)</p>}
       </>}
-      {target && <p>{!draft.manual && standing.high + ' votos · '}{!target.alive ? 'Ya figura como muerto.' :
+      {!onPrivate && target && <p>{!draft.manual && standing.high + ' votos · '}{!target.alive ? 'Ya figura como muerto.' :
         protection(game, target, 'execution') || draft.survives ? 'Sobrevivirá a la ejecución.' : 'Se registrará su muerte.'}</p>}
       {target && scapegoat && scapegoat.team === target.team && !extra && <label className="check-line">
         <input type="checkbox" checked={!!draft.scapegoat} onChange={e => update({ scapegoat: e.target.checked, survives: false })} />
         Ejecutar al Chivo expiatorio · {scapegoat.name}
       </label>}
-      {target?.alive && !draft.scapegoat && canSurviveExecution(game) && !protection(game, target, 'execution') && <label className="check-line">
+      {!onPrivate && target?.alive && !draft.scapegoat && canSurviveExecution(game) && !protection(game, target, 'execution') && <label className="check-line">
         <input type="checkbox" checked={!!draft.survives} onChange={e => update({ survives: e.target.checked })} />
         Sobrevive por una habilidad
       </label>}
       <form className="actions" onSubmit={submit}>
-        <Button onClick={cancel}>Cancelar</Button>
+        <Button onClick={() => switchMode(canNominate ? 'nomination' : 'inspect')}>Cancelar</Button>
         <Button icon={Swords} variant="primary" type="submit" disabled={submitting || !valid}>Registrar ejecución</Button>
       </form>
-    </Modal>;
-  }
+  </>;
 
   const paired = mode === 'nomination';
   const prompt = paired ? from ? '¿A quién nomina?' : '¿Quién nomina?' : 'Elige el objetivo';
-  const picking = mode !== 'note' && !(mode === 'nomination' && executed.length);
+  const picking = paired || mode === 'death';
   const eligible = mode === 'nomination' ? (from ? nominees : nominators) :
     mode === 'death' ? playersAlive(game) : game.seats;
   async function pick(seat) {
-    if (submitting) return;
+    if (submitting || (paired && savingRecording)) return;
     if (paired && !from) update({ ...initial, from: seat.id });
     else if (paired) {
       setSubmitting(true);
       let nomination;
       const saved = await change('Registró nominación', state => {
         const before = state.events.length;
-        nomination = nominate(state, from.id, seat.id, null, draft.register);
-        if (pending.external && !nomination.triggered) skipVote(state, nomination.id);
+        nomination = nominate(state, from.id, seat.id, null, draft.register && !onPrivate);
+        if (!recordNominationVotes && !nomination.triggered) skipVote(state, nomination.id);
         return state.events.slice(before).filter(entry => entry.type === 'death')
           .map(entry => `${nameOf(state, entry.player)} murió.`);
       });
@@ -317,7 +294,7 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
       if (saved && nomination) {
         if (!nomination.triggered && !nomination.votesSkipped) openVotes(nomination.id, draft);
         else saveDraft({ [draftKey]: initial, ballot: null });
-        if (!pending.external) requestAnimationFrame(() => ballot.current?.scrollIntoView({ block: 'nearest' }));
+        if (!nomination.votesSkipped) requestAnimationFrame(() => ballot.current?.scrollIntoView({ block: 'nearest' }));
       }
     }
     else {
@@ -325,40 +302,57 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
       requestAnimationFrame(() => ballot.current?.scrollIntoView({ block: 'nearest' }));
     }
   }
-  return <>
-    {bishop && <p className="inline-note">Obispo en juego. Nomina el narrador.</p>}
-    {!onPrivate && bishopNeedsNomination(game) &&
-      <p className="inline-note">Falta nominar a alguien de la alineación opuesta al Obispo.</p>}
-    {extra && <p className="inline-note">Nominación adicional del Carnicero. Basta con alcanzar el mínimo actual.</p>}
-    {interruption && !extra && <div className="notice warning" role="status"><Swords size={18} aria-hidden="true" />
-      <div><strong>{nameOf(game, interruption.player)} {interruption.survived ? 'sobrevivió a la ejecución.' : 'murió en la ejecución.'}</strong><div>La nominación se interrumpió.</div></div>
-    </div>}
-    {!onPrivate && <div className="chips action-picker">{Object.entries(modeLabels).filter(([key]) => key !== 'execution').map(([key, label]) => {
-      const Icon = modeIcons[key];
-      return <button type="button" className="chip" key={key} aria-pressed={mode === key} onClick={() => switchMode(key)}>
-        <Icon size={19} />{label}</button>;
-    })}</div>}
-    <section className="panel flow-table day-editor">
-      <MarkedTable seats={game.seats} voted={voted} block={block} roles={!!statusBySeat}
+  const selection = openBallot ? [openBallot.from, openBallot.to] : [from?.id, target?.id].filter(Boolean);
+  let onPick, allowed;
+  if (mode === 'inspect') onPick = onSeat;
+  if (picking && !openBallot) {
+    onPick = pick;
+    allowed = eligible.map(p => p.id);
+  }
+  if (mode === 'execution' && draft.manual) {
+    onPick = seat => update({ to: seat.id, survives: false, scapegoat: false });
+    allowed = candidates.map(p => p.id);
+  }
+
+  return <section className="panel flow-table day-editor day-workspace">
+      <MarkedTable seats={game.seats} voted={voted} block={block} roles={!onPrivate}
         arrowClass="nomination-arrows"
         links={voted.filter((entry, index) => entry.from !== entry.to &&
           voted.findIndex(other => other.from === entry.from && other.to === entry.to) === index)
           .map(({ from, to }) => ({ from, to }))}
-        marker={statusBySeat ? p => statusBySeat.get(p.id).length ? '!' : '' : undefined}
-        selected={openBallot ? [openBallot.from, openBallot.to] : [from?.id, target?.id].filter(Boolean)}
-        onPick={picking && !openBallot && !submitting ? pick : undefined} allowed={picking && !openBallot ? eligible.map(p => p.id) : undefined}>
-        <small>{modeLabels[mode]}</small>
-        <strong>{openBallot ? 'Cuenta los votos' : !picking ? mode === 'note' ? 'Nota privada' : 'Cerrada' :
-          !eligible.length ? 'Sin candidatos' : target ? 'Confirma' : prompt}</strong>
+        selected={selection} onPick={onPick} allowed={onPick && (submitting || paired && savingRecording) ? [] : allowed}>
+        <DayClock game={game} change={change} voting={voting} />
       </MarkedTable>
       <div className="flow-info">
-        {openBallot ? <VoteForm formRef={ballot} game={game} entry={openBallot} draft={pending.ballot?.id === openBallot.id ? pending.ballot : { votes: '', ghostVoters: [] }} stats={stats}
+        <div className="day-counts">
+          <div><strong>{stats.living}/{game.seats.length}</strong>Vivos</div>
+          <div><strong>{closed ? '—' : stats.required}</strong>{!closed && standing.high != null ? 'Para superar' : 'Para ejecutar'}</div>
+          <div><strong>{stats.available}</strong>Votos disponibles</div>
+        </div>
+        <div className="day-commands">
+          {!closed && <Button icon={Swords} variant="primary" aria-label="Ejecución manual" aria-pressed={mode === 'execution'}
+            onClick={() => {
+              if (mode !== 'execution') switchMode('execution', { manual: true, to: standing.nominee || '' });
+            }}>Ejecutar</Button>}
+          {actions}
+        </div>
+        {recording}
+        {!onPrivate && <div className="chips action-picker">{Object.entries(modeIcons).map(([key, Icon]) => key !== 'nomination' || canNominate ?
+          <button type="button" className="chip" key={key} aria-pressed={mode === key} onClick={() => switchMode(key)}>
+            <Icon size={17} />{modeLabels[key]}</button> : null)}</div>}
+        <div className="day-work">
+        {stats.voudon && <p className="inline-note">Votan el Vudú y los muertos. No se gastan fichas fantasma.</p>}
+        {bishop && <p className="inline-note">Obispo en juego. Nomina el narrador.</p>}
+        {!onPrivate && bishopNeedsNomination(game) &&
+          <p className="inline-note">Falta nominar a alguien de la alineación opuesta al Obispo.</p>}
+        {extra && <p className="inline-note">Nominación adicional del Carnicero. Basta con alcanzar el mínimo actual.</p>}
+        {interruption && !extra && <div className="notice warning" role="status"><Swords size={18} aria-hidden="true" />
+          <div><strong>{nameOf(game, interruption.player)} {interruption.survived ? 'sobrevivió a la ejecución.' : 'murió en la ejecución.'}</strong><div>La nominación se interrumpió.</div></div>
+        </div>}
+        {executionForm || (openBallot ? <VoteForm formRef={ballot} game={game} entry={openBallot} draft={pending.ballot?.id === openBallot.id ? pending.ballot : { votes: '', ghostVoters: [] }} stats={stats}
           change={change} update={fields => saveDraft({ ballot: { ...(pending.ballot?.id === openBallot.id ? pending.ballot : { votes: '', ghostVoters: [], id: openBallot.id }), ...fields } })}
           close={() => saveDraft({ ballot: null })} /> : <>
-          {picking && !from && !target && <div className="desk-guide">
-            <h2>{modeLabels[mode]}</h2>
-            <p>{paired ? 'Toca dos asientos en orden para elegir el origen y el objetivo.' : 'Toca un asiento para seleccionar el objetivo.'}</p>
-          </div>}
+          {picking && <p className="day-selection-prompt">{!eligible.length ? 'Sin candidatos' : target ? 'Confirma la selección' : prompt}</p>}
           {picking && (from || target) && <div className="pair-line">
             <strong>{[from?.name, target?.name].filter(Boolean).join(' → ')}</strong>
             <button className="icon-button" aria-label="Corregir selección" onClick={() => update({
@@ -366,6 +360,7 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
             })}><Undo2 size={17} /></button>
           </div>}
           <form ref={ballot} onSubmit={submit} className="form-stack">
+            {onPrivate && paired && from && <small>Para resolver registros especiales, abre el grimorio antes de elegir el segundo asiento.</small>}
             {!onPrivate && mode === 'nomination' && from?.role === 'spy' && game.seats.some(p => p.role === 'virgin' && !p.used) &&
               <label className="check-line"><input type="checkbox" checked={draft.register} onChange={e => update({ register: e.target.checked })} /> El Espía registra como aldeano</label>}
             {mode === 'note' && <Field label="Descripción privada"><textarea value={draft.note} maxLength={500}
@@ -375,20 +370,18 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
               {warnings.length && !nominationProblems.length ? 'Registrar con avisos' : `Registrar ${modeLabels[mode].toLowerCase()}`}
             </Button></div>}
           </form>
-        </>}
+        </>)}
         {!openBallot && (!interruption || extra) && (executed.length > 0 || voted.length > 0) && <div className="standing">
           <strong>{closed ? 'Ejecución' : 'En el bloque'}</strong>
           <span>{closed ? nameOf(game, executed.at(-1).player) : standing.nominee ? nameOf(game, standing.nominee) + ' · ' + standing.high + ' votos' :
             standing.incomplete ? 'Votos pendientes' : standing.external ? 'Recuento externo' : standing.tie ? 'Empate' : 'Sin candidato'}</span>
         </div>}
-        {block && (!from || bishop) && !target && mode === 'nomination' &&
+        {block && (!from || bishop) && !target && ['inspect', 'nomination'].includes(mode) &&
           <Button icon={onPrivate ? LockKeyhole : ArrowRight} onClick={() => {
             switchMode('execution', { to: standing.nominee });
-            if (onPrivate) onPrivate();
           }}>Preparar ejecución</Button>}
-      </div>
-    </section>
-    {(voted.length > 0 || activeButlers.length > 0) && <section className="panel content-panel ballot-log">
+        {extras}
+        {(voted.length > 0 || activeButlers.length > 0) && <section className="panel content-panel ballot-log">
         <h2>Nominaciones</h2>
         {voted.length === 0 ? <p>Aún no hay nominaciones este día.</p> : <div className="records">{voted.map(entry =>
           <NominationRow key={entry.id} game={game} entry={entry} change={change} current={entry.id === openBallot?.id}
@@ -400,7 +393,9 @@ function Voting({ game, stats, standing, change, onPrivate, pending, saveDraft, 
           {nameOf(game, effect.source)} depende del voto de {nameOf(game, effect.target)}.
         </div>)}</div>}
       </section>}
-  </>;
+      </div>
+    </div>
+  </section>;
 }
 
 function VoteForm({ formRef, game, entry, draft, stats, change, update, close }) {

@@ -626,7 +626,7 @@ test('External counts stay distinct from zero and pending votes, and can be fill
   assert.throws(() => skipVote(game, row.id), /pendiente/);
 });
 
-test('Fresh games can seat a subset of a session and retain orientation without private state', () => {
+test('Fresh games can seat a subset of a session without inheriting legacy rotation or private state', () => {
   const { book, game } = gameOf(['chef', 'imp', 'mayor', 'spy', 'soldier', 'monk'], 'day');
   game.rotation = 2;
   kill(game, '4', 'manual');
@@ -635,7 +635,7 @@ test('Fresh games can seat a subset of a session and retain orientation without 
   createGame(book, 'session', 'tb', ['0', '1', '3', '4', '5']);
   const next = book.games.at(-1);
   assert.equal(next.number, 2);
-  assert.equal(next.rotation, 2);
+  assert.equal(next.rotation, 0);
   assert.equal(next.seats.length, 5);
   assert.ok(next.seats.every(p => p.alive && !p.ghost && !p.role && p.id !== '2'));
   assert.deepEqual(next.events, []);

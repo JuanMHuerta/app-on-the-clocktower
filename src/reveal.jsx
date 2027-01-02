@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { EyeOff, LockKeyhole } from 'lucide-react';
-import { roleName } from './content.js';
+import { ROLES, roleName, roleType } from './content.js';
 import { TableCircle } from './table.jsx';
-import { Button, Ornament } from './ui.jsx';
+import { Button, Ornament, RoleIcon } from './ui.jsx';
 
 export function Reveal({ payload, onClose, onReturn }) {
   const [selected, select] = useState(null);
@@ -10,6 +10,8 @@ export function Reveal({ payload, onClose, onReturn }) {
   const options = payload.options?.map(({ name, eligible }, i) => ({ name, eligible, id: String(i) }));
   const spy = payload.spy?.map((seat, i) => ({ ...seat, id: String(i) }));
   const plain = Boolean(options || payload.plain);
+  const roles = payload.roles?.filter(id => ROLES[id]) ?? [];
+  const single = roles.length === 1 && payload.title === roleName(roles[0]);
   function pick(seat) {
     setChoices(current => current.includes(seat.id) ? current.filter(id => id !== seat.id) :
       [...current.slice(0, payload.targetCount - 1), seat.id]);
@@ -27,7 +29,20 @@ export function Reveal({ payload, onClose, onReturn }) {
           <small>{selected ? roleName(selected.role) : 'Espía'}</small>
         </TableCircle>
         <p>{selected ? `${selected.name} · ${roleName(selected.role)} · ${selected.effects}` : 'Toca un asiento para ver sus efectos.'}</p>
-      </> : <>
+      </> : roles.length > 0 ? <section className="role-reveal">
+        {single ? <div className={ROLES[roles[0]].type}>
+          <RoleIcon role={roles[0]} />
+          <h1>{payload.title}</h1>
+          <ul>{payload.lines?.map((line, i) => <li key={i}>{line}</li>)}</ul>
+        </div> : <>
+          <h1>{payload.title}</h1>
+          <ul className="reveal-roles">{roles.map((id, i) =>
+            <li className={ROLES[id].type} key={i}>
+              <RoleIcon role={id} />
+              <strong>{roleName(id)}</strong><small>{roleType(id)}</small>
+            </li>)}</ul>
+        </>}
+      </section> : <>
         {!plain && <Ornament />}
         {payload.title && <h1>{payload.title}</h1>}
         {!!payload.lines?.length && <ul>{payload.lines.map((line, i) => <li key={i}>{line}</li>)}</ul>}

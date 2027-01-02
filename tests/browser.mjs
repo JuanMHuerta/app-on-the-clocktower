@@ -7,6 +7,8 @@ import { chromium, firefox, webkit } from 'playwright-core';
 import { preview } from 'vite';
 import { table as quizTable } from './quiz/fixture.js';
 import { kill } from '../src/rules.js';
+import { closeGame, publishTable } from '../src/model.js';
+import { roleName } from '../src/content.js';
 
 const engine = { chromium, firefox, webkit }[process.env.VIGILIA_BROWSER || 'chromium'];
 if (!engine) throw new Error('VIGILIA_BROWSER must be chromium, firefox or webkit');
@@ -52,6 +54,12 @@ async function choosePrepared(scope, kind, slot, role) {
   const group = scope.getByRole('group', { name: `Información · ${kind}`, exact: true });
   await group.getByRole('button', { name: slot, exact: true }).click();
   await group.locator('.role-card').filter({ hasText: role }).click();
+}
+
+async function startDay(page) {
+  await click(page, 'Orden nocturno');
+  await click(page, 'Colocar rosas');
+  await click(page, 'Empezar el día');
 }
 
 async function unlock(page) {
@@ -108,7 +116,8 @@ test('FA-E-08 Toymaker directs the Storyteller to record a required missed Imp a
     await visible(text(page, 'El Diablillo se queda dormido. Debe pasar esta noche sin atacar por el Juguetero.'));
     assert.equal(await page.getByRole('group', { name: 'Elegir objetivos' }).count(), 0);
     await click(page, 'Registrar noche sin ataque');
-    await visible(heading(page, 'Noche revisada'));
+    await visible(heading(page, 'Colocar rosas'));
+    await visible(text(page, 'No hay nuevas muertes que marcar.'));
     await click(page, 'Ocultar grimorio');
     await noSecretDom(page, ['Juguetero']);
   } finally {
@@ -141,17 +150,17 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     const position = () => button(page, 'Ana').evaluate(el => el.style.left);
     const original = await position();
     await click(page, 'Girar a la derecha');
-    await page.waitForFunction(x => document.querySelector('.place').style.left !== x, original);
-    assert.equal(await page.locator('.place').first().getAttribute('aria-label'), 'Ana');
+    await visible(page.locator('.place').first().filter({ hasText: 'Hugo' }));
+    assert.equal(await button(page, 'Hugo').evaluate(el => el.style.left), original);
+    assert.equal(await page.locator('.place').nth(1).getAttribute('aria-label'), 'Ana');
     await click(page, 'Girar a la izquierda');
-    await click(page, 'Insertar');
+    await visible(page.locator('.place').first().filter({ hasText: 'Ana' }));
     await click(page, 'Hugo');
-    await click(page, 'Ciro');
+    await click(page, 'Insertar antes de Ciro');
     await visible(page.locator('.place').nth(2).filter({ hasText: 'Hugo' }));
     await click(page, 'Deshacer');
     await click(page, 'Deshacer acción');
     await visible(page.locator('.place').last().filter({ hasText: 'Hugo' }));
-    await click(page, 'Intercambiar');
     await click(page, 'Bea');
     await click(page, 'Ana');
     await visible(page.locator('.place').first().filter({ hasText: 'Bea' }));
@@ -203,7 +212,8 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     await page.locator('.bluffs .role-buttons button').first().click();
     await click(page, 'Mostrar coartadas');
     await visible(page.locator('.reveal h1'));
-    assert.equal(await page.locator('.reveal li').count(), 3);
+    assert.equal(await page.locator('.reveal li .role-icon').count(), 3);
+    assert.equal(await page.locator('.reveal .presence').count(), 0);
     await noSecretDom(page, ['Hugo', 'Gabi', bluffs[0]]);
     await click(page, 'Ocultar');
     await visible(page.getByRole('region', { name: 'Vista pública' }));
@@ -268,9 +278,9 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     assert.equal(await page.locator('.reveal svg').count(), 0);
     await click(page, 'Volver al narrador');
     await click(page, 'Siguiente');
-    await visible(heading(page, 'Noche revisada'));
-    await click(page, 'Amanecer');
-    await click(page, 'Mostrar mesa pública');
+    await visible(heading(page, 'Colocar rosas'));
+    await visible(button(page, 'Amanecer'));
+    await click(page, 'Empezar el día');
     await visible(heading(page, 'Día 1'));
     await noSecretDom(page);
     await page.setViewportSize(tablet);
@@ -278,15 +288,16 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     if (process.env.VIGILIA_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.VIGILIA_SCREENSHOT_DIR}/table-tablet.png` });
 
     await click(page, 'Vista privada');
-    await visible(page.locator('.discussion .place').filter({ hasText: 'Borracho' }));
-    await page.getByText('Roles y estados', { exact: true }).click();
-    const roster = page.locator('.day-roster');
-    await visible(roster.locator('li').filter({ hasText: 'Ana' }).getByText('Veneno', { exact: true }));
-    await visible(roster.locator('li').filter({ hasText: 'Bea' }).getByText('Ebriedad', { exact: true }));
-    assert.equal(await roster.locator('li').count(), 8);
+    await visible(page.locator('.day-workspace .place').filter({ hasText: 'Borracho' }));
+    assert.equal(await page.getByText('Roles y estados', { exact: true }).count(), 0);
+    await visible(button(page, 'Ana').locator('.status-token.poison'));
+    await visible(button(page, 'Bea').locator('.status-token.drunk'));
+    await click(page, 'Ana');
+    await visible(page.locator('.seat-summary .status-token.poison'));
+    await visible(page.locator('.seat-results').getByText(/Envenenador/).first());
+    await click(page, 'Cancelar');
     await click(page, 'Ocultar grimorio');
     await noSecretDom(page, ['Veneno', 'Ebriedad', 'Roles y estados']);
-    await click(page, 'Iniciar temporizador');
     await click(page, 'Pausar temporizador');
     await click(page, 'Reiniciar temporizador');
     await click(page, 'Abrir nominaciones');
@@ -305,7 +316,11 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     await click(page, 'Preparar ejecución');
     assert.equal(await page.getByLabel('Registrar que sobrevive').count(), 0);
     await click(page, 'Registrar ejecución');
-    await visible(text(page, 'Registró ejecución. Ana murió.'));
+    await noSecretDom(page);
+    await click(page, 'Vista privada');
+    await visible(page.locator('.place.dead').filter({ hasText: 'Ana' }));
+    assert.ok(await page.locator('.place.dead').filter({ hasText: 'Ana' }).evaluate(seat =>
+      getComputedStyle(seat.querySelector('.role-icon')).color === getComputedStyle(seat.querySelector('.seat-label small')).color));
     await click(page, 'Muerte');
     await click(page, 'Fran');
     await click(page, 'Registrar muerte');
@@ -314,18 +329,22 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     await visible(button(page, 'Fran Usado'));
     await visible(page.locator('.day-counts div').last().filter({ hasText: '7' }));
 
-    await click(page, 'Grimorio');
+    assert.equal(await button(page, 'Grimorio').count(), 0);
+    await click(page, 'Asientos');
     await click(page, 'Ana');
     const details = page.getByRole('dialog');
     await details.getByLabel('Notas privadas', { exact: true }).fill('Anotación secreta');
     await details.getByLabel('Alineación', { exact: true }).selectOption('evil');
     await visible(text(page, 'La alineación difiere de la inicial del personaje.'));
     await click(page, 'Guardar con avisos');
-    await visible(page.locator('.reminder-line').filter({ hasText: 'Anotación secreta' }));
-
-    await click(page, 'Acciones del día');
-    await click(page, 'Cerrar el día');
-    await click(page, 'Empezar la noche');
+    await click(page, 'Ana');
+    assert.equal(await details.getByLabel('Notas privadas', { exact: true }).inputValue(), 'Anotación secreta');
+    await click(details, 'Cancelar');
+    const startNight = button(page.locator('.day-workspace'), 'Empezar la noche');
+    await visible(startNight);
+    assert.ok(await startNight.evaluate(el => el.classList.contains('primary')));
+    await startNight.click();
+    await click(page.getByRole('dialog', { name: 'Abrir la noche' }), 'Empezar la noche');
     await visible(heading(page, 'Noche 2'));
     await click(page, 'Ana');
     await visible(page.locator('.night-arrows .arrow-line'));
@@ -373,8 +392,6 @@ test('Runs an offline Spanish session across setup, reveal, daytime, night, undo
     await click(page, 'Deshacer');
     await click(page, 'Deshacer acción');
     await click(page, 'Confirmar victoria');
-    assert.equal(await page.getByLabel('Equipo ganador', { exact: true }).inputValue(), 'good');
-    await click(page, 'Confirmar cierre');
     await visible(heading(page, 'Estadísticas de la partida'));
     await visible(heading(page, 'Fases de juego'));
     await visible(heading(page, 'Ficha de la partida'));
@@ -484,10 +501,19 @@ test('Phone shortcuts, seat corrections, private masking and independent day for
     await addPlayer(page, longName);
     for (let n = 2; n <= 14; ++n) await addPlayer(page, 'Jugador ' + n);
     await click(page, 'Crear partida');
-    await click(page, 'Agregar');
-    await page.getByLabel('Nombre', { exact: true }).fill('Sol');
-    await click(page, 'Agregar asiento');
+    assert.equal(await button(page, 'Agregar').count(), 0);
+    await page.getByLabel('Buscar o agregar jugador').fill('Sol');
+    await page.getByLabel('Buscar o agregar jugador').press('Enter');
     await click(page, 'Sol');
+    await visible(page.locator('.seat-gap').first());
+    const clearances = await page.locator('.circle').evaluate(circle => {
+      const boxes = selector => [...circle.querySelectorAll(selector)].map(el => el.getBoundingClientRect());
+      const tokens = boxes('.token');
+      return boxes('.seat-gap').map(gap => Math.min(...tokens.map(token =>
+        Math.hypot(gap.x + gap.width / 2 - token.x - token.width / 2,
+          gap.y + gap.height / 2 - token.y - token.height / 2) - (token.width + gap.width) / 2)));
+    });
+    assert.ok(clearances.every(px => px > 0 && px < 18), JSON.stringify(clearances));
     await click(page, 'Retirar');
     await click(page.getByRole('dialog'), 'Cancelar');
     assert.equal(await page.locator('.place').count(), 15);
@@ -523,8 +549,7 @@ test('Phone shortcuts, seat corrections, private masking and independent day for
     await noSecretDom(page);
     await unlock(page);
     await click(page, 'Asistente nocturno');
-    await click(page, 'Amanecer');
-    await click(page, 'Mostrar mesa pública');
+    await startDay(page);
     await click(page, 'Vista privada');
     await click(page, 'Abrir nominaciones');
     await click(page, longName);
@@ -570,29 +595,32 @@ test('Spy sees the seating circle, the public clock survives a view change and d
     await visible(page.locator('.reveal-card p').filter({ hasText: 'Mal' }));
     await click(page, 'Volver al narrador');
     await click(page, 'Siguiente');
-    await click(page, 'Amanecer');
-    await click(page, 'Mostrar mesa pública');
+    await startDay(page);
+    await click(page, 'Pausar temporizador');
+    await click(page, 'Reiniciar temporizador');
     await visible(text(page, '05:00'));
-    await click(page, '−1 min');
-    await click(page, '+30 s');
+    await click(page.locator('.dial-center'), '−30 s');
     await visible(text(page, '04:30'));
-    await click(page, '−30 s');
-    await visible(text(page, '04:00'));
+    await click(page.locator('.dial-center'), '+30 s');
+    await visible(text(page, '05:00'));
     await click(page, 'Iniciar temporizador');
-    await click(page, '+1 min');
     await visible(text(page, '04:59'));
     await click(page, 'Vista privada');
     await click(page, 'Pausar temporizador');
     await click(page, 'Reiniciar temporizador');
     await visible(text(page, '05:00'));
+    const circle = await page.locator('.day-workspace .circle').elementHandle();
     await click(page, 'Abrir nominaciones');
+    assert.equal(await circle.evaluate(el => el === document.querySelector('.day-workspace .circle')), true);
+    await click(page.locator('.dial-center'), '−30 s');
+    await visible(text(page, '04:30'));
     await click(page, 'Ana');
     await click(page, 'Dani');
     await click(page, 'Ocultar grimorio');
     await visible(button(page, 'Vista privada'));
     assert.equal(await page.locator('.place.chosen').count(), 2);
     await noSecretDom(page, ['Espía', 'Diablillo']);
-    assert.equal(await page.getByRole('timer').count(), 0);
+    await visible(page.getByRole('timer'));
     await click(page, 'Cerrar el día');
     await click(page, 'Empezar la noche');
     await visible(heading(page, 'Noche 2'));
@@ -610,8 +638,6 @@ test('Phone ballots preserve orientation, reject dead players, spend one ghost t
     await click(page, 'Nueva partida');
     for (const name of ['Ana', 'Bea', 'Ciro', 'Dani', 'Eva']) await addPlayer(page, name);
     await click(page, 'Crear partida');
-    await click(page, 'Girar a la derecha');
-    await page.waitForFunction(() => document.querySelector('.place').style.left !== '50%');
     const left = () => page.locator('.place').first().evaluate(el => el.style.left);
     const orientation = await left();
     await click(page, 'Elegir bolsa');
@@ -624,8 +650,7 @@ test('Phone ballots preserve orientation, reject dead players, spend one ghost t
     assert.equal(await left(), orientation);
     await click(page, 'Volver al narrador');
     await click(page, 'Siguiente');
-    await click(page, 'Amanecer');
-    await click(page, 'Mostrar mesa pública');
+    await startDay(page);
     await visible(page.getByRole('timer'));
     assert.equal(await left(), orientation);
     assert.equal(await button(page, 'Ana').count(), 0);
@@ -651,7 +676,7 @@ test('Phone ballots preserve orientation, reject dead players, spend one ghost t
     await total.fill('3');
     await click(page, 'Registrar votos');
     await visible(button(page, 'Ciro Usado'));
-    assert.deepEqual(await page.locator('.day-counts strong').allTextContents(), ['4', '4', '4']);
+    assert.deepEqual(await page.locator('.day-counts strong').allTextContents(), ['4/5', '4', '4']);
     await click(page, 'Bea');
     await click(page, 'Ana');
     await click(page, 'Dejar pendiente');
@@ -836,6 +861,80 @@ test('Snitch can copy the demon bluffs before the physical draw', async t => {
   assert.deepEqual(await names(minions), original);
 });
 
+test('A script bag round-trips through JSON and shows each Minion only their own bluffs', async t => {
+  const page = await browser.newPage({ viewport: phone, ...touch });
+  t.after(() => page.close());
+  page.setDefaultTimeout(6000);
+  const roles = ['poisoner', 'spy', 'imp', 'snitch', 'chef', 'empath', 'monk', 'soldier', 'mayor', 'ravenkeeper', 'slayer'];
+  const { book } = quizTable('tb', roles);
+  book.games = [];
+  book.sessions = [];
+  book.scripts[0].name = 'Guion del Buchón';
+  book.preferredScript = 'quiz';
+  await openBook(page, book);
+  await click(page, 'Biblioteca de guiones');
+  await click(page, 'Bolsas de Guion del Buchón');
+  await click(page, 'Nueva bolsa');
+  await page.getByLabel('Nombre de la bolsa').fill('Dos esbirros');
+  await select(page, 'Cantidad de residentes', '11');
+  for (const role of roles) await click(page, roleName(role));
+  assert.equal(await page.getByLabel('Reparto de coartadas').inputValue(), 'shared');
+  await select(page, 'Reparto de coartadas', 'individual');
+  const slots = role => page.getByRole('group', { name: 'Coartadas · ' + roleName(role), exact: true });
+  const names = scope => scope.locator('.bluff-slots button > span:not(.role-icon)').allTextContents();
+  const poisoner = slots('poisoner');
+  const spy = slots('spy');
+  await visible(spy);
+  assert.deepEqual(await names(poisoner), await names(spy));
+  await spy.locator('.bluff-slots button').first().click();
+  await spy.locator('.role-card').first().click();
+  assert.notDeepEqual(await names(poisoner), await names(spy));
+  await click(page, 'Guardar bolsa');
+  const downloaded = page.waitForEvent('download');
+  await click(page, 'Exportar Dos esbirros');
+  const file = await downloaded;
+  const data = JSON.parse(await readFile(await file.path(), 'utf8'));
+  assert.equal(data.size, 11);
+  assert.equal(data.setup.splitSnitchBluffs, true);
+  assert.equal('drawn' in data.setup, false);
+  await click(page, 'Eliminar Dos esbirros');
+  await click(page, 'Eliminar bolsa');
+  await visible(text(page, 'Aún no hay bolsas guardadas.'));
+  await page.getByLabel('Archivo de bolsa').setInputFiles({
+    name: 'bolsa-dos-esbirros.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)),
+  });
+  await visible(button(page, 'Editar Dos esbirros'));
+  await page.reload();
+  await click(page, 'Nueva partida');
+  assert.equal(await page.getByLabel('Guion', { exact: true }).inputValue(), 'quiz');
+  await click(page, 'Pegar lista');
+  await page.getByLabel('Nombres en orden de asiento').fill(book.people.map(p => p.name).join(', '));
+  await click(page, 'Agregar lista · 11');
+  await click(page, 'Crear partida');
+  await click(page, 'Elegir bolsa');
+  await visible(heading(page, 'Bolsa · 0/11'));
+  await click(page, 'Cargar bolsa guardada');
+  await page.getByRole('dialog', { name: 'Bolsas para esta mesa' }).getByRole('button', { name: /^Dos esbirros/ }).click();
+  assert.equal(await page.getByLabel('Reparto de coartadas').inputValue(), 'individual');
+  await click(page, 'Reparto físico');
+  for (const role of roles.slice(0, -1)) await click(page, roleName(role));
+  await click(page, 'Empezar la primera noche');
+  await click(page, 'Orden nocturno');
+  await page.getByRole('complementary', { name: 'Orden nocturno' }).getByRole('button', { name: /^Buchón/ }).click();
+  for (const [role, recipient] of [['poisoner', 'Jugador 1'], ['spy', 'Jugador 2']]) {
+    await click(page, `Mostrar coartadas a ${recipient}`);
+    await visible(heading(page.locator('.reveal'), 'Coartadas'));
+    assert.deepEqual(await page.locator('.reveal-roles li strong').allTextContents(), data.setup.snitchBluffsByRole[role].map(roleName));
+    assert.equal(await page.locator('.private-bar, .grimoire, .night-index, .bluff-slots').count(), 0);
+    for (const player of ['Jugador 1', 'Jugador 2']) assert.equal(await text(page, player).count(), 0);
+    await click(page, 'Volver al narrador');
+  }
+  await click(page, 'Siguiente');
+  await click(page, 'Historial');
+  await visible(text(page, 'Mostró Coartadas a Jugador 1'));
+  await visible(text(page, 'Mostró Coartadas a Jugador 2'));
+});
+
 test('The Librarian remains marked as awake while choosing targets and distinguishes real Outsiders from Spy registration', async () => {
   const context = await browser.newContext({ viewport: { width: 320, height: 680 }, ...touch });
   try {
@@ -893,8 +992,7 @@ test('The public day records a Slayer declaration and its outcome without reveal
     for (const role of ['Cazador', 'Monje', 'Criador de cuervos', 'Espía']) await click(page, role);
     await click(page, 'Empezar la primera noche');
     await click(page, 'Siguiente');
-    await click(page, 'Amanecer');
-    await click(page, 'Mostrar mesa pública');
+    await startDay(page);
     const dialog = page.getByRole('dialog', { name: 'Disparo' });
     async function shoot(from) {
       await click(page, 'Disparo');
@@ -910,6 +1008,11 @@ test('The public day records a Slayer declaration and its outcome without reveal
     await visible(page.getByRole('timer'));
     await click(page, 'Abrir nominaciones');
     await shoot('Ana');
+    await visible(heading(page, 'Condición de victoria'));
+    await noSecretDom(page, ['No queda ningún demonio vivo.', 'Posible victoria del bien']);
+    await click(page, 'Revisar en privado');
+    await visible(text(page, 'No queda ningún demonio vivo.'));
+    await click(page, 'Continuar');
     await visible(dialog.getByText('Eva murió.', { exact: true }));
     await noSecretDom(page, ['Cazador', 'Diablillo', 'Monje', 'Roles y estados']);
     await click(dialog, 'Volver al día');
@@ -919,6 +1022,76 @@ test('The public day records a Slayer declaration and its outcome without reveal
   } finally {
     await context.close();
   }
+});
+
+test('Executing the last demon opens a masked victory confirmation on the public day', async t => {
+  const page = await browser.newPage({ viewport: phone, ...touch });
+  t.after(() => page.close());
+  const { book, next } = quizTable('tb', ['imp', 'baron', 'chef', 'monk', 'soldier']);
+  book.sessions[0].date = '2026-12-25';
+  next();
+  await openBook(page, book);
+  await click(page, 'Ejecución manual');
+  await select(page, 'Persona ejecutada', 'p0');
+  await click(page, 'Registrar ejecución');
+  await visible(heading(page, 'Condición de victoria'));
+  await noSecretDom(page, ['Diablillo', 'No queda ningún demonio vivo.', 'Posible victoria del bien']);
+  assert.equal(await button(page, 'Empezar la noche').count(), 0);
+
+  await page.reload();
+  await visible(heading(page, 'Condición de victoria'));
+  await click(page, 'Revisar en privado');
+  await visible(heading(page, 'Posible victoria del bien'));
+  await visible(text(page, 'No queda ningún demonio vivo.'));
+  assert.equal(await page.locator('.private-bar, .with-roles').count(), 0);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.hidden;
+  });
+  await visible(heading(page, 'Condición de victoria'));
+  await noSecretDom(page, ['No queda ningún demonio vivo.']);
+  await click(page, 'Revisar en privado');
+  await click(page, 'Confirmar victoria');
+  await visible(heading(page, 'Historial de partidas'));
+  await page.getByRole('button', { name: /Partida 1.*Trouble Brewing/ }).click();
+  await click(page, 'Abrir grimorio');
+  await visible(text(page, 'Victoria del bien'));
+  await click(page, 'Eventos');
+  await visible(page.locator('.history-row').filter({ hasText: 'Terminada · Bien' }).getByText('Día 1', { exact: false }).first());
+});
+
+test('A victory checked at dusk prompts before changing the public day', async t => {
+  const page = await browser.newPage({ viewport: phone, ...touch });
+  t.after(() => page.close());
+  const { book, next } = quizTable('tb', ['vortox', 'mayor', 'chef', 'monk', 'soldier']);
+  next();
+  await openBook(page, book);
+  await click(page, 'Cerrar el día');
+  await click(page, 'Empezar la noche');
+  await visible(heading(page, 'Condición de victoria'));
+  await noSecretDom(page, ['Vortox', 'Posible victoria del mal']);
+  await click(page, 'Revisar en privado');
+  await visible(text(page, 'Terminó el día sin ejecución con Vortox activo.'));
+  await click(page, 'Continuar');
+  await visible(heading(page, 'Día 1'));
+  await click(page, 'Cerrar el día');
+  await click(page, 'Empezar la noche');
+  await visible(heading(page, 'Noche 2'));
+});
+
+test('Executing the demon with a Scarlet Woman successor leaves the public day in play', async t => {
+  const page = await browser.newPage({ viewport: phone, ...touch });
+  t.after(() => page.close());
+  const { book, next } = quizTable('tb', ['imp', 'scarlet_woman', 'chef', 'monk', 'soldier']);
+  next();
+  await openBook(page, book);
+  await click(page, 'Ejecución manual');
+  await select(page, 'Persona ejecutada', 'p0');
+  await click(page, 'Registrar ejecución');
+  await visible(page.locator('.place.dead').filter({ hasText: 'Jugador 1' }));
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await noSecretDom(page, ['Diablillo', 'Mujer Escarlata']);
 });
 
 test('Confirming a nomination against the Virgin immediately executes the Townsfolk before any votes', async () => {
@@ -935,8 +1108,7 @@ test('Confirming a nomination against the Virgin immediately executes the Townsf
     await click(page, 'Reparto físico');
     for (const role of ['Cocinero', 'Virgen', 'Soldado', 'Espía']) await click(page, role);
     await click(page, 'Empezar la primera noche');
-    await click(page, 'Amanecer');
-    await click(page, 'Mostrar mesa pública');
+    await startDay(page);
     await click(page, 'Abrir nominaciones');
     await click(page, 'Ana');
     await click(page, 'Bea');
@@ -966,8 +1138,7 @@ test('A Spy can optionally register as Townsfolk before an automatic Virgin nomi
   await click(page, 'Reparto físico');
   for (const role of ['Espía', 'Virgen', 'Cocinero', 'Soldado']) await click(page, role);
   await click(page, 'Empezar la primera noche');
-  await click(page, 'Amanecer');
-  await click(page, 'Mostrar mesa pública');
+  await startDay(page);
   await click(page, 'Vista privada');
   await click(page, 'Abrir nominaciones');
   await click(page, 'Ana');
@@ -1104,17 +1275,19 @@ test('Bad Moon Rising keeps Grandma’s setup private and supports a mid-game Tr
     await click(page, 'Bea');
     await visible(page.locator('.clue-choices').getByText('2'));
     await click(page, 'Siguiente');
-    await click(page, 'Grimorio');
+    await startDay(page);
+    await visible(heading(page, 'Día 1'));
+    await click(page, 'Vista privada');
+    await click(page, 'Opciones de partida');
+    await click(page, 'Viajeros');
     await click(page, 'Agregar viajero');
     await page.getByLabel('Nombre', { exact: true }).fill('Vera');
     await select(page, 'Viajero', 'matron');
     await click(page, 'Sentar viajero');
-    await visible(page.locator('.traveller-row'));
+    await visible(page.getByRole('dialog', { name: 'Viajeros', exact: true }).locator('.traveller-row'));
     await noHorizontalScroll(page);
-    await click(page, 'Asistente nocturno');
-    await click(page, 'Amanecer');
-    await click(page, 'Mostrar mesa pública');
-    await visible(heading(page, 'Día 1'));
+    await click(page.getByRole('dialog', { name: 'Viajeros', exact: true }), 'Cerrar');
+    await click(page, 'Ocultar grimorio');
     await noSecretDom(page, [...roles, 'Vínculo con Ciro']);
     await click(page, 'Exilio');
     await page.getByLabel('Apoyos').fill('3');
@@ -1147,12 +1320,12 @@ test('Sects & Violets enforces false answers, keeps Savant clues private and car
     await visible(page.getByText(/Vortox activo/));
     assert.deepEqual(await page.locator('.clue-choices button').allTextContents(), ['2']);
     await click(page, 'Registrar con avisos');
-    await click(page, 'Amanecer');
-    await click(page, 'Mostrar mesa pública');
+    await startDay(page);
     await visible(heading(page, 'Día 1'));
     assert.equal(await button(page, 'Disparo').count(), 0);
     await noSecretDom(page, roles);
     await click(page, 'Vista privada');
+    await click(page, 'Poderes del día');
     await page.locator('.ability-choice').filter({ hasText: 'Erudito' }).click();
     await page.getByLabel('Primera afirmación').fill('Secreto uno');
     await page.getByLabel('Segunda afirmación').fill('Secreto dos');
@@ -1163,6 +1336,7 @@ test('Sects & Violets enforces false answers, keeps Savant clues private and car
     await click(page, 'Volver al narrador');
     await click(page, 'Registrar habilidad');
     await hidden(page.locator('dialog'));
+    await click(page, 'Poderes del día');
     await page.locator('.ability-choice').filter({ hasText: 'Malabarista' }).click();
     await click(page, 'Añadir apuesta');
     await page.getByLabel('Persona 1', { exact: true }).selectOption({ label: 'Eva' });
@@ -1179,8 +1353,8 @@ test('Sects & Violets enforces false answers, keeps Savant clues private and car
     await click(page, 'Registrar votos');
     await click(page, 'Preparar ejecución');
     await click(page, 'Registrar ejecución');
-    await click(page, 'Cerrar el día');
-    await click(page, 'Empezar la noche');
+    await click(page.locator('.day-workspace'), 'Empezar la noche');
+    await click(page.getByRole('dialog', { name: 'Abrir la noche' }), 'Empezar la noche');
     await visible(heading(page, 'Noche 2'));
     await click(page, 'Orden nocturno');
     await page.locator('.night-item').filter({ hasText: 'Malabarista' }).click();
@@ -1255,6 +1429,7 @@ test('Blocked storage and interrupted saves offer retry without publishing uncom
       };
     });
   });
+  await click(page, 'Opciones de partida');
   await click(page, 'Abandonar preparación');
   await click(page, 'Confirmar cierre');
   await hidden(button(page, 'Confirmar cierre'));
@@ -1280,6 +1455,28 @@ test('Bulk seating, drag, night shortcuts, manual reveals and private ballots wo
   await click(page, 'Agregar lista · 5');
   await click(page, 'Crear partida');
   const order = () => page.locator('.place').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')));
+  const moveTo = async name => {
+    const box = await button(page, name).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
+  };
+  await button(page, 'Ada').hover();
+  await page.mouse.down();
+  await moveTo('Ciro');
+  await visible(page.locator('.place.drop-target'));
+  await moveTo('Insertar antes de Ciro');
+  await visible(page.locator('.seat-gap.drop-target'));
+  assert.equal(await page.locator('.drop-target').count(), 1);
+  await moveTo('Ciro');
+  await visible(page.locator('.place.drop-target'));
+  assert.equal(await page.locator('.drop-target').count(), 1);
+  await moveTo('Insertar antes de Ciro');
+  await page.mouse.up();
+  await visible(page.locator('.place').first().filter({ hasText: 'Bea' }));
+  assert.deepEqual(await order(), ['Bea', 'Ada', 'Ciro', 'Dani', 'Eva']);
+  assert.equal(await page.locator('.drop-target').count(), 0);
+  await click(page, 'Deshacer');
+  await click(page, 'Deshacer acción');
+  await visible(page.locator('.place').first().filter({ hasText: 'Ada' }));
   await button(page, 'Ada').dragTo(button(page, 'Bea'));
   await visible(page.locator('.place').first().filter({ hasText: 'Bea' }));
   assert.deepEqual(await order(), ['Bea', 'Ada', 'Ciro', 'Dani', 'Eva']);
@@ -1293,6 +1490,7 @@ test('Bulk seating, drag, night shortcuts, manual reveals and private ballots wo
   for (const role of roles.slice(0, -1)) await click(page, role);
   await click(page, 'Empezar la primera noche');
   await visible(heading(page, 'Dani'));
+  assert.equal(await button(page, 'Amanecer').count(), 0);
   await page.keyboard.press('ArrowRight');
   await visible(heading(page, 'Ada'));
   await page.keyboard.press('ArrowLeft');
@@ -1313,8 +1511,7 @@ test('Bulk seating, drag, night shortcuts, manual reveals and private ballots wo
   await click(page, 'Volver al narrador');
   await click(page, 'Siguiente');
   await visible(heading(page, 'Dani'));
-  await click(page, 'Amanecer');
-  await click(page, 'Mostrar mesa pública');
+  await startDay(page);
   await click(page, 'Vista privada');
   await click(page, 'Abrir nominaciones');
   await click(page, 'Dani');
@@ -1342,7 +1539,9 @@ test('External nominations, manual execution, undo and another game with the sam
     await click(page, 'Ejecución manual');
     await select(page, 'Persona ejecutada', 'p2');
     await click(page, 'Registrar ejecución');
-    await visible(text(page, 'Registró ejecución. Jugador 3 murió.'));
+    await noSecretDom(page);
+    await visible(page.locator('.place.dead').filter({ hasText: 'Jugador 3' }));
+    await click(page, 'Vista privada');
     assert.equal(await page.locator('.nomination-row').count(), 0);
     await click(page, 'Deshacer');
     await click(page, 'Deshacer acción');
@@ -1361,6 +1560,7 @@ test('External nominations, manual execution, undo and another game with the sam
     await click(page, 'Ocultar grimorio');
     await page.reload();
     await visible(button(page, 'Ejecución manual'));
+    assert.equal(await page.getByLabel('Solo registrar nominaciones').isChecked(), true);
     await noSecretDom(page, ['Espía', 'Monje']);
     await click(page, 'Cerrar el día');
     assert.equal(await page.getByText(/total de votos pendiente/).count(), 0);
@@ -1368,10 +1568,14 @@ test('External nominations, manual execution, undo and another game with the sam
     await click(page, 'Ejecución manual');
     await select(page, 'Persona ejecutada', 'p3');
     await click(page, 'Registrar ejecución');
-    await visible(text(page, 'Registró ejecución. Jugador 4 murió.'));
+    await noSecretDom(page);
+    await visible(page.locator('.place.dead').filter({ hasText: 'Jugador 4' }));
+    await click(page, 'Vista privada');
+    await click(page, 'Opciones de partida');
     await click(page, 'Terminar partida');
     await click(page, 'Confirmar cierre');
     await click(page, 'Otra partida en esta sesión');
+    assert.equal(await page.getByLabel('Solo registrar nominaciones').isChecked(), true);
     await page.getByLabel('Jugador 4', { exact: true }).uncheck();
     await addPlayer(page, 'Nueva');
     await click(page, 'Crear partida');
@@ -1380,6 +1584,7 @@ test('External nominations, manual execution, undo and another game with the sam
     await click(page, 'Jugador 1');
     await click(page, 'Nueva');
     await visible(page.locator('.place').first().filter({ hasText: 'Nueva' }));
+    await click(page, 'Opciones de partida');
     await click(page, 'Abandonar preparación');
     await click(page, 'Confirmar cierre');
     await click(page, 'Otra partida en esta sesión');
@@ -1400,3 +1605,333 @@ test('External nominations, manual execution, undo and another game with the sam
     await page.close();
   }
 });
+
+test('The clock chimes once, shows overtime across reload and stops at nominations', async t => {
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  t.after(() => page.close());
+  page.setDefaultTimeout(4500);
+  const { book } = quizTable('tb', ['imp', 'spy', 'chef', 'monk', 'soldier']);
+  await page.clock.install({ time: new Date('2026-12-31T12:00:00Z') });
+  await openBook(page, book);
+  const colonCenter = () => page.locator('.clock-colon').evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.x + rect.width / 2;
+  });
+  await page.evaluate(() => {
+    window.signals = 0;
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) {
+      window.signals++;
+      return start.apply(this, args);
+    };
+  });
+  await unlock(page);
+  await startDay(page);
+  await visible(button(page, 'Pausar temporizador'));
+  const beforeOvertime = await colonCenter();
+  const remaining = await page.evaluate(async () => {
+    const request = indexedDB.open('la-vigilia', 1);
+    const db = await new Promise(resolve => { request.onsuccess = () => resolve(request.result); });
+    const item = db.transaction('registro').objectStore('registro').get('grimorio');
+    const book = await new Promise(resolve => { item.onsuccess = () => resolve(item.result); });
+    db.close();
+    return book.games[0].clocks[1].end - Date.now();
+  });
+  assert.ok(remaining > 295000 && remaining <= 300000);
+  await page.clock.fastForward(remaining + 100);
+  await page.clock.fastForward(120000);
+  await visible(text(page, '−02:00'));
+  assert.ok(Math.abs(await colonCenter() - beforeOvertime) < .5);
+  assert.equal(await page.evaluate(() => window.signals), 1);
+  await click(page, 'Vista privada');
+  await visible(page.locator('.day-workspace .with-roles'));
+  await click(page, 'Jugador 2');
+  await page.getByLabel('Notas privadas', { exact: true }).fill('Secreto en curso');
+  await click(page.getByRole('dialog'), 'Ocultar grimorio');
+  await noSecretDom(page, ['Secreto en curso']);
+  await page.reload();
+  await visible(page.getByRole('timer'));
+  assert.match(await page.getByRole('timer').textContent(), /−02:0/);
+  await click(page, 'Vista privada');
+  await click(page, 'Jugador 2');
+  assert.equal(await page.getByLabel('Notas privadas', { exact: true }).inputValue(), 'Secreto en curso');
+  await click(page.getByRole('dialog'), 'Cancelar');
+  await click(page, 'Ocultar grimorio');
+  await click(page, 'Abrir nominaciones');
+  await click(page, 'Jugador 2');
+  await click(page, 'Vista privada');
+  await visible(page.locator('.place.chosen').filter({ hasText: 'Jugador 2' }));
+  await click(page, 'Ocultar grimorio');
+  await noSecretDom(page, ['Espía', 'Soldado']);
+  await click(page, 'Cerrar el día');
+  await page.getByLabel('Confirmar que hoy no hubo ejecución').check();
+  await click(page, 'Empezar la noche');
+  await click(page, 'Historial');
+  await visible(text(page, 'Sin ejecución'));
+});
+
+test('Session and game forms suggest saved locations and past storytellers on a tablet', async t => {
+  const page = await browser.newPage({ viewport: tablet, ...touch });
+  t.after(() => page.close());
+  const { book, game } = quizTable('tb', ['imp', 'baron', 'chef', 'monk', 'soldier']);
+  Object.assign(book.sessions[0], { date: '2026-12-25', location: 'Salón Norte' });
+  book.sessions.unshift({ id: 'earlier', date: '2026-12-24', location: 'salon norte', people: [] });
+  game.storyteller = 'Luna';
+  closeGame(game, 'completed', 'good');
+  await openBook(page, book);
+
+  await page.locator('.shortcut').filter({ hasText: 'Sesiones' }).click();
+  await click(page, 'Nueva sesión');
+  const place = page.getByLabel('Lugar', { exact: true });
+  const places = page.getByRole('group', { name: 'Lugares guardados' });
+  await place.fill('salon');
+  await visible(button(places, 'Salón Norte'));
+  assert.equal(await places.getByRole('button').count(), 1);
+  await click(places, 'Salón Norte');
+  assert.equal(await place.inputValue(), 'Salón Norte');
+  await click(page, 'Guardar sesión');
+  await hidden(heading(page, 'Nueva sesión'));
+
+  await page.locator('.brand-button').click();
+  await click(page, 'Nueva partida');
+  await select(page, 'Sesión', '');
+  await click(page, 'Lugares guardados');
+  await click(places, 'Salón Norte');
+  assert.equal(await place.inputValue(), 'Salón Norte');
+
+  const narrator = page.getByLabel('Narrador', { exact: true });
+  const narrators = page.getByRole('group', { name: 'Sugerencias de narrador' });
+  assert.equal(await narrator.inputValue(), 'Luna');
+  await click(page, 'Sugerencias de narrador');
+  await visible(button(narrators, 'Luna'));
+  assert.deepEqual(await narrators.getByRole('button').allTextContents(), ['Luna']);
+  await click(narrators, 'Luna');
+  await narrator.fill('Sol');
+  await hidden(narrators);
+  await click(page, 'Usar última mesa');
+  await click(page, 'Crear partida');
+  await visible(text(page, 'Narra Sol'));
+});
+
+test('Session metadata, direct seating, physical draw, restarts, recap and saved attempts', async t => {
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  t.after(() => page.close());
+  page.setDefaultTimeout(4500);
+  await page.goto(url);
+  await click(page, 'Nueva partida');
+  await page.getByLabel('Narrador', { exact: true }).fill('Luna');
+  await page.getByLabel('Lugar', { exact: true }).fill('Centro');
+  for (const name of ['Ana', 'Bea', 'Ciro', 'Dani', 'Eva']) await addPlayer(page, name);
+  await click(page, 'Crear partida');
+  await click(page, 'Ana');
+  await click(page, 'Insertar antes de Dani');
+  await visible(page.locator('.place').nth(2).filter({ hasText: 'Ana' }));
+  await click(page, 'Elegir bolsa');
+  const bag = ['Soldado', 'Cocinero', 'Monje', 'Espía', 'Diablillo'];
+  for (const name of bag) await click(page, name);
+  await click(page, 'Reparto físico');
+  await button(page, 'Espía').dragTo(button(page, 'Dani'));
+  await visible(button(page, 'Dani').getByText('Espía'));
+  for (const name of bag.slice(0, 3)) await click(page, name);
+  await click(page, 'Empezar la primera noche');
+  await click(page, 'Opciones de partida');
+  await click(page, 'Reiniciar partida');
+  await click(page, 'Reutilizar la bolsa');
+  await visible(text(page, 'Narra Luna'));
+  await click(page, 'Elegir bolsa');
+  await visible(button(page, 'Soldado'));
+  assert.equal(await page.locator('.role-card[aria-pressed=true]').count(), 5);
+  await click(page, 'Reparto físico');
+  await visible(page.locator('.flow-info .role-card').first());
+  assert.equal(await page.locator('.flow-info .role-card').count(), 5);
+  await click(page, 'Opciones de partida');
+  await click(page, 'Reiniciar partida');
+  await click(page, 'Preparar una bolsa nueva');
+  await click(page, 'Elegir bolsa');
+  await visible(button(page, 'Soldado'));
+  assert.equal(await page.locator('.role-card[aria-pressed=true]').count(), 0);
+  for (const name of bag) await click(page, name);
+  await click(page, 'Reparto físico');
+  for (const name of bag.slice(0, 4)) await click(page, name);
+  await click(page, 'Empezar la primera noche');
+  await click(page, 'Siguiente');
+  await click(page, 'Opciones de partida');
+  await click(page, 'Terminar partida');
+  await select(page, 'Equipo ganador', 'good');
+  await click(page, 'Confirmar cierre');
+  await visible(heading(page, 'Relato para el narrador'));
+  await visible(page.getByText(/Intento 2 · Reinicio con bolsa nueva/));
+  await click(page, 'Reconstruir');
+  await click(page, 'Anterior');
+  await visible(page.locator('.with-roles .place').first());
+  await click(page, 'Resumen de la sesión');
+  const dialog = page.getByRole('dialog');
+  await visible(dialog.getByText(/Centro/));
+  await visible(dialog.getByText(/Narradores · Luna/));
+  await visible(dialog.getByText(/1 partida terminada · 5 jugadores/));
+  await click(page, 'Cerrar');
+  await click(page, 'Otra partida en esta sesión');
+  assert.equal(await page.getByLabel('Narrador', { exact: true }).inputValue(), 'Luna');
+  await page.getByLabel('Narrador', { exact: true }).fill('Sol');
+  await click(page, 'Crear partida');
+  await visible(text(page, 'Narra Sol'));
+  await page.getByLabel('Buscar o agregar jugador').fill('Noa');
+  await click(page, 'Agregar a Noa');
+  await visible(button(page, 'Noa'));
+  await click(page, 'Noa');
+  await click(page, 'Retirar');
+  await click(page, 'Retirar asiento');
+  await button(page, 'Sentar a Noa').dragTo(button(page, 'Ciro'));
+  await visible(page.locator('.place').nth(1).filter({ hasText: 'Noa' }));
+});
+
+test('The 8–15 seat Circle reserves six o’clock, fits laptops and tablets and conceals private details', async t => {
+  for (let count = 8; count <= 15; count++) {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    t.after(() => page.close());
+    const { book } = quizTable('tb', ['imp', 'poisoner', 'chef', 'soldier', 'monk', 'empath',
+      'ravenkeeper', 'butler', 'spy', 'undertaker', 'virgin', 'mayor', 'slayer', 'librarian', 'washerwoman'].slice(0, count));
+    book.games[0].rotation = 2; // Older saves can have a nonzero view rotation.
+    await openBook(page, book);
+    await unlock(page);
+    await visible(page.locator('.night-layout .with-roles'));
+    for (const viewport of [{ width: 1366, height: 768 }, { width: 1024, height: 768 }, tablet]) {
+      await page.setViewportSize(viewport);
+      await page.evaluate(() => document.fonts.ready);
+      await noHorizontalScroll(page);
+      const dial = await page.locator('.dial').boundingBox();
+      assert.ok(Math.abs(dial.width - dial.height) < 1);
+      const tokens = await page.locator('.place .token').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+      assert.equal(tokens.length, count);
+      const radius = dial.width / 2;
+      const step = 2 * Math.PI / (count + 1);
+      for (const [i, token] of tokens.entries()) {
+        const x = token.x + token.width / 2 - (dial.x + radius);
+        const y = token.y + token.height / 2 - (dial.y + radius);
+        assert.ok(Math.abs(Math.hypot(x, y) - radius) < 1);
+        assert.ok(token.width > dial.width * .16);
+        // Clockwise from the storyteller at six, leaving one full seat empty.
+        const angle = (Math.atan2(-x, y) + 2 * Math.PI) % (2 * Math.PI);
+        assert.ok(Math.abs(angle - step * (i + 1)) < .01);
+      }
+      const labels = await page.locator('.seat-label').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+      assert.ok(labels.every(b => b.bottom <= viewport.height && b.top >= 0), JSON.stringify({ count, viewport, bottom: Math.max(...labels.map(b => b.bottom)) }));
+      for (const [i, label] of labels.entries()) {
+        const own = tokens[i];
+        assert.ok(label.left >= own.left && label.right <= own.right && label.top >= own.top && label.bottom <= own.bottom);
+        for (const other of tokens.slice(i + 1)) {
+          const distance = Math.hypot(own.x - other.x, own.y - other.y);
+          assert.ok(distance >= own.width, JSON.stringify({ count, viewport, seat: i + 1, distance, diameter: own.width }));
+        }
+      }
+    }
+    await click(page, 'Ocultar grimorio');
+    await noSecretDom(page, ['Espía', 'Envenenador', 'Diablillo']);
+    assert.equal(await page.locator('.place .token .seat-label strong').count(), count);
+    assert.equal(await page.locator('.status-token,.place.evil,.presence').count(), 0);
+    assert.equal(await page.locator('.place.awake,.place .role-icon,.place .token b').count(), 0);
+  }
+});
+
+test('A changed Librarian plan waits for their wake-up and keeps the same night table', async t => {
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  t.after(() => page.close());
+  page.setDefaultTimeout(5000);
+  const { book } = quizTable('tb', ['poisoner', 'librarian', 'washerwoman', 'saint', 'imp', 'chef'], {
+    firstNight: { librarian: { answer: 'saint', targets: ['saint', 'chef'] } },
+  });
+  await openBook(page, book);
+  await unlock(page);
+  const circle = await page.locator('.circle').elementHandle();
+  await click(page, 'Jugador 2');
+  await click(page, 'Siguiente');
+  await visible(heading(page, 'Jugador 3'));
+  assert.equal(await page.getByText(/información preparada afectada|estado cambió desde la preparación/).count(), 0);
+  await visible(button(page, 'Jugador 2').locator('.status-token.poison'));
+  await click(page, 'Omitir');
+  await visible(heading(page, 'Jugador 2'));
+  assert.equal(await circle.evaluate(el => el === document.querySelector('.circle')), true);
+  await visible(page.getByText(/estado cambió desde la preparación/));
+  const real = page.locator('.answer-option').filter({ hasText: 'Santo' });
+  const absent = page.locator('.answer-option').filter({ hasText: 'Recluso' });
+  await visible(real.locator('.presence.real'));
+  await visible(absent.locator('.presence.absent'));
+  await absent.click();
+  await click(page, 'Mostrar · Jugador 4 · Jugador 6');
+  await visible(heading(page, 'Recluso'));
+  await noSecretDom(page, ['Santo', 'Veneno', 'En juego', 'Coartada', 'Fuera de juego']);
+  await click(page, 'Volver al narrador');
+  await click(page, 'Registrar con avisos');
+  await click(page, 'Grimorio');
+  await click(page, 'Jugador 2');
+  await visible(page.locator('.seat-results article').filter({ hasText: 'Bibliotecario' }).filter({ hasText: 'Recluso' }));
+});
+
+test('Minions see three colored bluff icons without the storyteller’s availability markers', async t => {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+  t.after(() => page.close());
+  page.setDefaultTimeout(5000);
+  const { book, game } = quizTable('tb', ['poisoner', 'librarian', 'washerwoman', 'snitch', 'imp', 'chef', 'soldier', 'monk'], {
+    snitchBluffs: ['investigator', 'mayor', 'saint'],
+  });
+  await openBook(page, book);
+  await unlock(page);
+  await click(page, 'Siguiente');
+  await visible(heading(page, 'Despierta a los esbirros'));
+  assert.equal(await page.locator('.bluff-slots .presence.absent').count(), 3);
+  await click(page, 'Mostrar coartadas');
+  await visible(heading(page.locator('.reveal'), 'Coartadas'));
+  const icons = page.locator('.reveal-roles li .role-icon');
+  assert.equal(await icons.count(), 3);
+  assert.ok(await icons.evaluateAll(nodes => nodes.every(el => el.getBoundingClientRect().width > 60)));
+  assert.equal(await page.locator('.presence,.status-token').count(), 0);
+  await noSecretDom(page, game.seats.map(seat => seat.name));
+});
+
+for (const demon of ['imp', 'vortox']) {
+  test(`The ${demon} Mayor redirect shows roles and the dawn step keeps new deaths private until publication`, async t => {
+    const fixture = quizTable('tb', [demon, 'mayor', 'soldier', 'recluse', 'baron', 'virgin']);
+    fixture.next();
+    kill(fixture.game, fixture.seat('recluse').id, 'manual');
+    publishTable(fixture.game);
+    fixture.next();
+
+    const page = await browser.newPage({ viewport: phone, ...touch });
+    t.after(() => page.close());
+    await openBook(page, fixture.book);
+    await unlock(page);
+    await click(page, 'Jugador 2');
+    const title = 'Redirigir el ataque al Alcalde';
+    const picker = page.getByRole('group', { name: title, exact: true });
+    const dialog = page.getByRole('dialog', { name: title, exact: true });
+    await click(picker, 'Mantener el ataque al Alcalde');
+    const dead = button(dialog, 'Jugador 4 Recluso · Muerto');
+    const living = button(dialog, 'Jugador 5 Barón');
+    await visible(dead.locator('.outsider.role-icon'));
+    await visible(living.locator('.minion.role-icon'));
+    assert.equal(await dead.evaluate(el => el.classList.contains('dead')), true);
+    assert.notEqual(await dead.locator('.role-type').evaluate(el => getComputedStyle(el).color),
+      await living.locator('.role-type').evaluate(el => getComputedStyle(el).color));
+    assert.equal(await dead.isEnabled(), true);
+    await dead.click();
+    await click(picker, 'Jugador 4 Recluso · Muerto');
+    await click(dialog, 'Mantener el ataque al Alcalde');
+    await click(picker, 'Mantener el ataque al Alcalde');
+    await living.click();
+    await visible(page.locator('.night-arrows .arrow-line.redirect'));
+    await click(page, 'Siguiente');
+
+    await visible(heading(page, 'Colocar rosas'));
+    const roses = page.getByRole('list', { name: 'Jugadores que reciben una rosa' });
+    assert.deepEqual(await roses.getByRole('listitem').allTextContents(), ['Jugador 5']);
+    await click(page, 'Ocultar grimorio');
+    await noSecretDom(page, ['Barón', 'Colocar rosas']);
+    assert.deepEqual(await page.locator('.place.dead strong').allTextContents(), ['Jugador 4']);
+    await unlock(page);
+    await visible(heading(page, 'Colocar rosas'));
+    await click(page, 'Empezar el día');
+    await visible(heading(page, 'Día 2'));
+    assert.deepEqual(await page.locator('.place.dead strong').allTextContents(), ['Jugador 4', 'Jugador 5']);
+    await noSecretDom(page, ['Barón', 'Colocar rosas']);
+  });
+}

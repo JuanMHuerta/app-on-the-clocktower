@@ -64,6 +64,7 @@ export function saveScript(book, draft) {
 export function removeScript(book, id) {
   if (!book.scripts?.some(script => script.id === id)) throw new Error('No se puede eliminar ese guion.');
   book.scripts = book.scripts.filter(script => script.id !== id);
+  if (book.bagPresets) book.bagPresets = book.bagPresets.filter(preset => preset.scriptId !== id);
   if (book.preferredScript === id) book.preferredScript = 'tb';
 }
 

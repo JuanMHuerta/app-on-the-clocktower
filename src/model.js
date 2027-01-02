@@ -1,6 +1,6 @@
 import { registration } from './ballots.js';
 import { newId } from './id.js';
-import { allowsDeadNominees, applyScript, getScript, isTraveller } from './scripts.js';
+import { allowsDeadNominees, applyScript, gameCharacters, getScript, isTraveller } from './scripts.js';
 import { ROLES, rolesFor, SNAPSHOT } from './content.js';
 import { assignment, completeBag, reconcileSetup, setupWarnings } from './setup.js';
 import { ballotProblems, event, findSeat, kill, mark, revive, setRole, setTeam, tableSnapshot } from './rules.js';
@@ -22,10 +22,10 @@ export function newSeat(person) {
 
 export function lastLineup(book, session) {
   const last = book.games.findLast(game => game.sessionId === session.id);
-  return last?.seats.filter(seat => !isTraveller(seat) && session.people.includes(seat.id)).map(seat => seat.id) ?? [];
+  return last?.seats.filter(seat => !isTraveller(seat)).map(seat => seat.id) ?? [];
 }
 
-export function createGame(book, sessionId, scriptId, selected) {
+export function createGame(book, sessionId, scriptId, selected, storyteller = '') {
   if (book.games.some(game => ['setup', 'active'].includes(game.status))) {
     throw new Error('Termina o abandona la partida en curso antes de crear otra.');
   }
@@ -35,17 +35,50 @@ export function createGame(book, sessionId, scriptId, selected) {
   const roster = selected ?? session.people;
   const order = lastLineup(book, session).filter(id => roster.includes(id));
   order.push(...roster.filter(id => !order.includes(id)));
-  const last = previous.at(-1);
   const game = {
-    id: newId(), number: previous.length + 1, sessionId, sessionDate: session.date, snapshot: SNAPSHOT,
+    storyteller, id: newId(), number: previous.length + 1, sessionId, sessionDate: session.date, snapshot: SNAPSHOT,
     createdAt: new Date().toISOString(), endedAt: null, status: 'setup', phase: 'night', round: 1, outcome: null,
     seats: order.map(id => newSeat(book.people.find(person => person.id === id))),
-    rotation: (last?.rotation ?? 0) % (order.length || 1),
+    rotation: 0,
     events: [], log: [], effects: [], extraSteps: [], nightActions: {}, dismissedWin: null, notes: '',
   };
   applyScript(game, getScript(book, scriptId));
+  game.initialState = copy(game);
+  delete game.initialState.log;
   book.games.push(game);
   return game.id;
+}
+
+export function restartGame(book, id, reuse) {
+  const index = book.games.findIndex(g => g.id === id);
+  const current = book.games[index];
+  if (!current || !['setup', 'active'].includes(current.status)) throw new Error('Esta partida ya se cerró.');
+  const { attempts = [], ...attempt } = current;
+  const originalSeats = current.seats.filter(p => !isTraveller(p));
+  const seats = originalSeats.map(newSeat);
+  changeGame({ games: [attempt] }, id, 'Reinició la partida', state => closeGame(state, 'abandoned', null, reuse ? 'Reinicio con la misma bolsa' : 'Reinicio con bolsa nueva'));
+
+  const game = {
+    id, number: current.number, sessionId: current.sessionId, sessionDate: current.sessionDate,
+    storyteller: current.storyteller, snapshot: current.snapshot, createdAt: attempt.endedAt,
+    endedAt: null, status: 'setup', phase: 'night', round: 1, outcome: null, seats,
+    rotation: 0, events: [], log: [],
+    effects: [], extraSteps: [], nightActions: {}, dismissedWin: null, notes: '',
+  };
+  const setup = current.events.find(e => e.type === 'start')?.setup ?? current.setup;
+  if (reuse) {
+    game.script = current.script;
+    game.scriptId = current.scriptId;
+    game.setup = { ...copy(setup), stage: 'seats', drawn: {}, redHerring: '' };
+    reconcileSetup(game);
+  } else {
+    applyScript(game, { id: current.scriptId, name: current.script, roles: gameCharacters(current),
+      art: setup.art, author: setup.author, description: setup.description });
+  }
+  game.initialState = copy(game);
+  delete game.initialState.log;
+  game.attempts = [...attempts, attempt];
+  book.games[index] = game;
 }
 
 export function startGame(game) {
@@ -110,7 +143,7 @@ export function publicTable(game) {
 export function publicDayOf(game) {
   const roles = rolesFor(game);
   return {
-    id: game.id, phase: 'day', dayStage: game.dayStage, round: game.round,
+    id: game.id, clocks: game.clocks, phase: 'day', dayStage: game.dayStage, round: game.round,
     seats: publicTable(game).seats,
     canNominateDead: allowsDeadNominees(game), hasSlayer: roles.includes('slayer'),
     hasHat: !!game.setup.modifiers?.includes('god_of_ug'), riotNext: game.riotNext,
@@ -186,13 +219,13 @@ function eventDelta(before, after) {
 export function changeGame(book, id, label, edit, details = null) {
   const game = book.games.find(value => value.id === id);
   if (!game) throw new Error('La partida ya no está disponible.');
-  const { log, ...state } = game;
+  const { log, initialState, attempts, ...state } = game;
   const before = copy(state);
   edit(game);
   if (game.phase === 'day' || game.status === 'completed' || game.status === 'abandoned') publishTable(game);
   const delta = {};
   for (const key of Object.keys({ ...before, ...game })) {
-    if (key === 'log') continue;
+    if (['log', 'attempts', 'initialState'].includes(key)) continue;
     if (key === 'events') {
       const difference = eventDelta(before.events, game.events);
       if (difference) delta.events = difference;
@@ -202,25 +235,50 @@ export function changeGame(book, id, label, edit, details = null) {
   }
   if (!Object.keys(delta).length) return;
   log.push({
-    id: newId(), at: new Date().toISOString(), label, delta, details,
-    kind: ['completed', 'abandoned'].includes(before.status) ? 'correction' : before.status === 'setup' ? 'setup' : 'action',
+    id: newId(), at: new Date().toISOString(), label, delta, details: details?.clock ? null : details,
+    kind: details?.clock ? 'clock' : ['completed', 'abandoned'].includes(before.status) ? 'correction' : before.status === 'setup' ? 'setup' : 'action',
   });
 }
 
 export function lastUndoable(game) {
   if (!['active', 'setup'].includes(game.status)) return null;
   const reversed = new Set(game.log.filter(entry => entry.kind === 'undo').map(entry => entry.target));
-  return game.log.findLast(entry => entry.kind !== 'undo' && entry.kind !== 'correction' && !reversed.has(entry.id));
+  return game.log.findLast(entry => ['setup', 'action'].includes(entry.kind) && !reversed.has(entry.id));
 }
 
 export function undo(game) {
   const entry = lastUndoable(game);
   if (!entry) return;
-  for (const [key, { start, before, after }] of Object.entries(entry.delta)) {
-    if (key === 'events' && start != null) game.events.splice(start, after.length, ...copy(before));
-    else if (key === 'events' && typeof before === 'number') game.events.length = before;
-    else if (before === undefined) delete game[key];
-    else game[key] = copy(before);
-  }
+  applyDelta(game, entry.delta, false);
   game.log.push({ id: newId(), at: new Date().toISOString(), label: entry.label, kind: 'undo', target: entry.id });
+}
+
+function applyDelta(state, delta, forward) {
+  for (const [key, { start, before, after }] of Object.entries(delta)) {
+    const value = forward ? after : before;
+    if (key === 'events' && start != null) {
+      state.events.splice(start, forward ? before.length : after.length, ...copy(value));
+    } else if (key === 'events' && typeof before === 'number') {
+      state.events.length = before;
+      if (forward) state.events.push(...copy(after));
+    } else if (value === undefined) delete state[key];
+    else state[key] = copy(value);
+  }
+}
+
+// Replay stored outcomes, including random decisions, without rerunning rules.
+export function replayGame(game, count) {
+  const { log, initialState, attempts, ...current } = game;
+  const entries = new Map(log.map(entry => [entry.id, entry]));
+  const state = copy(initialState ?? current);
+  const apply = (entry, forward) => {
+    const reversed = entry.kind === 'undo';
+    const delta = reversed ? entries.get(entry.target)?.delta : entry.delta;
+    if (delta) applyDelta(state, delta, reversed ? !forward : forward);
+  };
+  if (!initialState) {
+    for (let i = log.length - 1; i >= 0; i--) apply(log[i], false);
+  }
+  for (const entry of log.slice(0, count)) apply(entry, true);
+  return state;
 }

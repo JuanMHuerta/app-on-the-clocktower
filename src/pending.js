@@ -1,17 +1,23 @@
 import { useState } from 'react';
 
 export function usePending(key, initial) {
-  const [error, setError] = useState('');
-  const [draft, setDraft] = useState(() => {
+  function read() {
     try {
       const saved = JSON.parse(localStorage.getItem(key));
       return saved && Object.getPrototypeOf(saved) === Object.prototype ? { ...initial, ...saved } : initial;
-    }
-    catch { return initial; }
-  });
+    } catch { return initial; }
+  }
+  const [error, setError] = useState('');
+  const [state, setState] = useState(() => ({ key, draft: read() }));
+  // Moving to another night step changes the draft without remounting the table.
+  const draft = state.key === key ? state.draft : read();
+  if (state.key !== key) {
+    setState({ key, draft });
+    setError('');
+  }
   function save(fields) {
     const value = { ...draft, ...fields };
-    setDraft(value);
+    setState({ key, draft: value });
     try {
       localStorage.setItem(key, JSON.stringify(value));
       return true;

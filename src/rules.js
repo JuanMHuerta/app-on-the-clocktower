@@ -1,6 +1,6 @@
 import { consumeBallot, countBallot, narrator, presiding, registration, ballotCapacity } from './ballots.js';
 import { allowsDeadNominees, isTraveller } from './scripts.js';
-import { activeRole, hasAbility, protectedBy, event, executions, findSeat, impaired, isDemon, mark, neighbors, playersAlive, registeredTeams, registersAs, residentsAlive, scenes, tableSnapshot, unique, works } from './state.js';
+import { activeRole, hasAbility, protectedBy, event, effectLabels, executions, findSeat, impaired, isDemon, mark, neighbors, playersAlive, registeredTeams, registersAs, residentsAlive, scenes, tableSnapshot, unique, works } from './state.js';
 import { checkAcrobats, resolvePower } from './powers.js';
 import { spend, selectGoon, truthMode } from './abilities.js';
 export * from './state.js';
@@ -147,7 +147,13 @@ export function resolveNight(game, step, input, status = 'recorded') {
   if (game.nightActions[step.id]?.status === 'recorded') throw new Error('El paso ya está registrado. Usa Deshacer para revertirlo.');
   const entry = { step, status, input };
   const actor = findSeat(game, step.actor);
+  if (actor) entry.conditions = effectLabels(game, actor);
   const targets = input.targets ?? [];
+  if (step.kind === 'undertaker' || step.kind === 'ravenkeeper') {
+    const subject = step.kind === 'undertaker' ? previousExecutionDeath(game)?.player : targets[0];
+    const seat = findSeat(game, subject);
+    if (seat) entry.subject = { id: seat.id, role: seat.role };
+  }
   const impAction = status === 'recorded' && step.kind === 'imp';
   const toymaker = impAction && impToymaker(game);
   if (impAction && input.pass && (!toymaker || targets.length)) throw new Error('El Diablillo debe elegir un objetivo.');
@@ -169,6 +175,7 @@ export function resolveNight(game, step, input, status = 'recorded') {
     if (works(game, actor, step.kind)) {
       if (!step.bonus) game.effects = game.effects.filter(effect => effect.kind !== step.kind || effect.source !== actor.id);
       mark(game, actor.id, step.kind, targets[0]);
+      entry.applied = true;
       changes.push(`Se aplicó el recordatorio a ${findSeat(game, targets[0]).name}.`);
     } else changes.push('Se anotó la elección. La habilidad no aplicó un efecto.');
   }
@@ -289,7 +296,7 @@ export function nominate(game, from, to, votes, register = false, ghostVoters = 
   const record = event(game, 'nomination', {
     from, to, fromRole: nominator.role, toRole: virgin.role, votes: triggered ? null : votes, threshold: voteStats(game).minimum,
     ...(from === narrator.id && { nomineeTeam: virgin?.team }),
-    triggered, livingIds, minionNominated: registration(game, nominator, 'minion'), ghostVoters: triggered ? [] : ghostVoters,
+    register: eligible && register, triggered, livingIds, minionNominated: registration(game, nominator, 'minion'), ghostVoters: triggered ? [] : ghostVoters,
   });
   if (triggered) execute(game, from, false, 'virgin');
   else {

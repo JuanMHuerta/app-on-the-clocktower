@@ -1,4 +1,4 @@
-import { roleName, TEAMS } from './content.js';
+import { roleName, TEAMS, ROLES } from './content.js';
 import { effectLabels, findSeat, isDemon, works } from './state.js';
 import { activeMagician, evilInfo, hiddenTeam, isOutsider } from './abilities.js';
 import { clueLabel } from './night-answers.js';
@@ -27,15 +27,15 @@ export function nightCards(game, task, input) {
   const [target] = chosen;
   const names = chosen.map(p => p.name);
   const cards = [];
-  const add = (title, lines, label = title) => {
-    if (title && (!lines || lines.length)) cards.push({ label, payload: { title, lines } });
+  const add = (title, lines, label = title, roles) => {
+    if (title && (!lines || lines.length)) cards.push({ label, payload: { title, lines, ...(roles && { roles }) } });
   };
   if (input.override?.trim()) {
     add(input.override.trim(), undefined, 'Mensaje manual');
     return cards;
   }
   if (input.answer != null) {
-    add(answerText(game, input.answer), kind === 'grandmother' ? names : undefined, 'Respuesta');
+    add(answerText(game, input.answer), kind === 'grandmother' ? names : undefined, 'Respuesta', ROLES[input.answer] ? [input.answer] : undefined);
   }
   switch (kind) {
     case 'notify':
@@ -49,8 +49,8 @@ export function nightCards(game, task, input) {
       break;
     case 'godfather':
       if (first && works(game, actor, kind)) {
-        const roles = game.seats.filter(isOutsider).map(p => roleName(p.role));
-        add('Forasteros', roles.length ? roles : ['0']);
+        const roles = game.seats.filter(isOutsider).map(p => p.role);
+        add('Forasteros', roles.length ? roles.map(roleName) : ['0'], 'Forasteros', roles);
       }
       break;
     case 'lunatic':
@@ -64,10 +64,10 @@ export function nightCards(game, task, input) {
       break;
     }
     case 'dreamer':
-      if (chosen.length && role && secondRole) add('Uno de estos personajes', [roleName(role), roleName(secondRole)]);
+      if (chosen.length && role && secondRole) add('Uno de estos personajes', [roleName(role), roleName(secondRole)], 'Uno de estos personajes', [role, secondRole]);
       break;
     case 'cerenovus':
-      if (target && role && works(game, actor, kind)) add('Debes convencer de que eres', [roleName(role)], 'Para ' + target.name);
+      if (target && role && works(game, actor, kind)) add('Debes convencer de que eres', [roleName(role)], 'Para ' + target.name, [role]);
       break;
     case 'harpy':
       if (chosen.length === 2) add('Debes convencer de que pertenece al Mal', [chosen[1].name], 'Para ' + target.name);
@@ -85,7 +85,7 @@ export function nightCards(game, task, input) {
     case 'pixie':
     case 'alchemist':
     case 'boffin':
-      if (role) add(roleName(role), undefined, 'Personaje');
+      if (role) add(roleName(role), undefined, 'Personaje', [role]);
       break;
     case 'widow': {
       const payload = works(game, actor, kind) && spyCard(game);
@@ -98,7 +98,7 @@ export function nightCards(game, task, input) {
     case 'damsel': add('Hay una Damisela en juego', undefined, 'Para los esbirros'); break;
     case 'king':
       if (first) add('Rey', [actor.name], 'Para el demonio');
-      else if (role) add(roleName(role), undefined, 'Personaje');
+      else if (role) add(roleName(role), undefined, 'Personaje', [role]);
       break;
     case 'mezepheles':
     case 'yaggababble':
@@ -107,12 +107,23 @@ export function nightCards(game, task, input) {
     case 'harlot':
       if (target && works(game, actor, kind)) {
         add('Te eligió ' + roleName(kind), ['¿Revelas tu personaje?'], 'Para ' + target.name);
-        if (['allow', 'die'].includes(input.option)) add(roleName(target.role), undefined, 'Para ' + actor.name);
+        if (['allow', 'die'].includes(input.option)) add(roleName(target.role), undefined, 'Para ' + actor.name, [target.role]);
       }
       break;
     case 'lil_monsta': if (target) add('Tienes al Pequeño Monstruo', undefined, 'Para ' + target.name); break;
   }
-  if (bluffs?.length && bluffs.length === Math.min(task.bluffs?.length, 3)) add('Coartadas', bluffs.map(roleName));
+  if (task.snitchRecipients) {
+    for (const seat of task.snitchRecipients) {
+      const roles = input.bluffsBySeat?.[seat.id];
+      if (roles?.length && roles.length === Math.min(task.bluffs.length, 3)) {
+        cards.push({ label: 'Mostrar coartadas a ' + seat.name, recipientId: seat.id, payload: {
+          title: 'Coartadas', roles, lines: roles.map(roleName),
+        } });
+      }
+    }
+  } else if (bluffs?.length && bluffs.length === Math.min(task.bluffs?.length, 3)) {
+    add('Coartadas', bluffs.map(roleName), 'Coartadas', bluffs);
+  }
   if (actor && isDemon(actor)) {
     const choice = lunaticChoice(game);
     if (choice) add('Elección del Lunático', choice);

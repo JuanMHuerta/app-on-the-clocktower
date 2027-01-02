@@ -37,11 +37,12 @@ export function buildExport(book, { gameId, sessionId, exportedAt, drafts = {} }
   if (sessionId && !session) throw new Error('La sesión ya no está disponible.');
   const games = game ? [game] : session ? book.games.filter(g => g.sessionId === sessionId) : book.games;
   const sessionDate = game => game.sessionDate ?? book.sessions.find(s => s.id === game.sessionId)?.date;
+  const location = game => book.sessions.find(s => s.id === game.sessionId)?.location;
   const scope = game ? 'game' : session ? 'session' : 'all';
   const gameIds = new Set(games.map(g => g.id));
   const participantIds = new Set(games.flatMap(g => g.seats.map(p => p.id)));
   const people = session ? book.people.filter(p => session.people.includes(p.id) || participantIds.has(p.id)) : book.people;
-  const records = game ? { game, sessionDate: sessionDate(game) } : session ? { session, people, games } : { book };
+  const records = game ? { game, sessionDate: sessionDate(game), location: location(game) } : session ? { session, people, games } : { book };
   const raw = { version: 1, exportedAt, scope, ...records, drafts: scope === 'all' ? drafts :
     Object.fromEntries(Object.entries(drafts).filter(([key]) => gameIds.has(key.split('/')[2]))) };
   const files = { 'datos.json': JSON.stringify(raw, null, 2) };
@@ -58,7 +59,7 @@ export function buildExport(book, { gameId, sessionId, exportedAt, drafts = {} }
     gamesRows.push([id, game.sessionId, game.number, game.scriptId, game.script, game.status, game.outcome,
       game.createdAt, stats.startedAt, game.endedAt, stats.duration, game.notes, sessionDate(game), outcome?.reason,
       game.snapshot, start?.roles?.length, stats.roster.length, stats.nights, stats.days, stats.deaths,
-      stats.executions, stats.nominations, stats.nightActions, stats.skipped]);
+      stats.executions, stats.nominations, stats.nightActions, stats.skipped, game.storyteller, location(game), stats.prepTime, stats.total, game.attempts?.length ?? 0]);
     for (const { seat, initial, left } of stats.roster) {
       const position = start?.roles?.findIndex(p => p.id === seat.id) ?? -1;
       const arrival = game.events.find(e => e.type === 'arrival' && e.player === seat.id);
@@ -88,7 +89,7 @@ export function buildExport(book, { gameId, sessionId, exportedAt, drafts = {} }
       if (['ability', 'slayer', 'exile', 'ghostVote'].includes(event.type)) abilities.push([...columns,
         event.kind ?? event.type, event.player ?? event.from, event.to ? [event.to] : event.targets, event.answer,
         event.note, event]);
-      if (event.type === 'reveal') reveals.push([...columns, event.stepId, event.payload.title, event.payload.lines, event.payload]);
+      if (event.type === 'reveal') reveals.push([...columns, event.stepId, event.payload.title, event.payload.lines, event.payload, event.recipientId]);
       if (event.type === 'death') deaths.push([...columns, event.player, event.role,
         event.teamAtDeath, event.cause, event.source, !!event.simulated, !!event.hidden, event.executionId, event.impairmentAtDeath]);
       if (event.type === 'nightAction') actions.push([...columns, event.step.id, event.step.kind, event.step.actor,
@@ -101,7 +102,7 @@ export function buildExport(book, { gameId, sessionId, exportedAt, drafts = {} }
   const eventColumns = ['partida_id', 'evento_id', 'orden', 'hora', 'fase', 'ronda'];
   files['partidas.csv'] = csv(['partida_id', 'sesion_id', 'numero', 'guion_id', 'guion', 'estado', 'equipo_ganador',
     'creada', 'inicio', 'fin', 'duracion_ms', 'notas', 'fecha_sesion', 'motivo_cierre', 'version_reglas', 'jugadores_iniciales',
-    'participantes', 'noches', 'dias', 'muertes', 'ejecuciones', 'nominaciones', 'pasos_registrados', 'pasos_omitidos'], gamesRows);
+    'participantes', 'noches', 'dias', 'muertes', 'ejecuciones', 'nominaciones', 'pasos_registrados', 'pasos_omitidos', 'narrador', 'lugar', 'preparacion_ms', 'total_ms', 'reinicios'], gamesRows);
   files['preparacion.csv'] = csv(['partida_id', 'personajes_json', 'viajeros_json', 'modificadores_json', 'bolsa_json',
     'reparto_json', 'coartadas_json', 'vinculos_json', 'primera_noche_json', 'preparacion_json'], setups);
   files['jugadores.csv'] = csv(['partida_id', 'jugador_id', 'nombre', 'personaje_inicial', 'percibido_inicial',
@@ -122,13 +123,13 @@ export function buildExport(book, { gameId, sessionId, exportedAt, drafts = {} }
     'oculta', 'ejecucion_id', 'impedimentos_json'], deaths);
   files['acciones-diurnas.csv'] = csv([...eventColumns, 'accion', 'jugador_id', 'objetivos_json', 'respuesta',
     'notas', 'datos_json'], abilities);
-  files['informacion-mostrada.csv'] = csv([...eventColumns, 'paso_id', 'titulo', 'lineas_json', 'contenido_json'], reveals);
+  files['informacion-mostrada.csv'] = csv([...eventColumns, 'paso_id', 'titulo', 'lineas_json', 'contenido_json', 'destinatario_id'], reveals);
   files['acciones-nocturnas.csv'] = csv([...eventColumns, 'paso_id', 'habilidad', 'actor_id', 'estado',
     'objetivos_json', 'entrada_json', 'cambios_json'], actions);
   files['auditoria.csv'] = csv(['partida_id', 'cambio_id', 'hora', 'tipo', 'accion', 'cambio_revertido_id',
     'detalle', 'cambios_json'], audit);
   if (!game) {
-    files['sesiones.csv'] = csv(['sesion_id', 'fecha', 'personas_json'], (session ? [session] : book.sessions).map(s => [s.id, s.date, s.people]));
+    files['sesiones.csv'] = csv(['sesion_id', 'fecha', 'personas_json', 'lugar'], (session ? [session] : book.sessions).map(s => [s.id, s.date, s.people, s.location]));
     files['personas.csv'] = csv(['persona_id', 'nombre', 'notas'], people.map(p => [p.id, p.name, p.notes]));
   }
   files['LEEME.txt'] = [

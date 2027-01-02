@@ -39,7 +39,23 @@ export function gameStatistics(game) {
     return { ...row, endedAt, duration: elapsed(row.startedAt, endedAt) };
   });
   const roster = [...players].map(([id, player]) => ({ ...player, initial: initial.get(id) }));
-  return { startedAt, duration: elapsed(startedAt, game.endedAt), roster, phases, milestones,
+  const prep = { seats: 0, bag: 0, draw: 0 };
+  let stage = 'seats';
+  let since = game.createdAt;
+  const prepEnd = startedAt ?? game.endedAt;
+  for (const entry of game.log ?? []) {
+    if (entry.at > prepEnd) break;
+    const next = entry.kind === 'undo'
+      ? game.log.find(change => change.id === entry.target)?.delta?.setup?.before?.stage
+      : entry.delta?.setup?.after?.stage;
+    if (!next || next === stage) continue;
+    prep[stage] += elapsed(since, entry.at) ?? 0;
+    since = entry.at;
+    stage = next;
+  }
+  prep[stage] += elapsed(since, prepEnd) ?? 0;
+  return { prep, prepTime: elapsed(game.createdAt, prepEnd), total: elapsed(game.createdAt, game.endedAt),
+    startedAt, duration: elapsed(startedAt, game.endedAt), roster, phases, milestones,
     deaths, executions, nominations, nightActions, skipped,
     days: phases.filter(row => row.phase === 'day').length,
     nights: phases.filter(row => row.phase === 'night').length };

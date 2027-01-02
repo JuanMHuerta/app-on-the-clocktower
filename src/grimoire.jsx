@@ -1,21 +1,20 @@
 import { useState } from 'react';
-import { Eye, LockKeyhole, Shield, Moon, ChevronRight } from 'lucide-react';
-import { TravellerPanel } from './traveller-view.jsx';
+import { usePending } from './pending.js';
+import { Eye, Moon } from 'lucide-react';
 import { gameCharacters, isTraveller } from './scripts.js';
 import { rolesFor, ROLES, roleName, TEAMS } from './content.js';
-import { ghostLabel, MarkedTable } from './day-view.jsx';
 import { Badge, Button, Field, Modal, RoleIcon, SeatSelect, Warnings } from './ui.jsx';
 import { editSeat, nameOf } from './model.js';
-import { effectLabels, executions, scenes, voteStanding } from './rules.js';
+import { executions, scenes, voteStanding } from './rules.js';
 
-import { RolePicker, RotateTable, TableCircle } from './table.jsx';
+import { summary, eventDetails } from './history.jsx';
+import { statuses, StatusList, StatusToken } from './seat-status.jsx';
+import { ghostLabel, MarkedTable, RolePicker, TableCircle } from './table.jsx';
 
-export function PublicTable({ table, onPrivate, setup }) {
+export function PublicTable({ table, setup }) {
   const [person, focus] = useState(null);
   return <section className="page-block public-table" aria-label="Vista pública">
-    <div className="page-title"><div><Badge tone="green"><Shield size={13} /> VISTA PÚBLICA</Badge>
-      <h1>{setup ? 'Preparación' : table.phase}</h1></div>
-      <Button icon={LockKeyhole} onClick={onPrivate}>Vista privada</Button></div>
+    <h1>{setup ? 'Preparación' : table.phase}</h1>
     <div className="panel public-circle">
       <TableCircle seats={table.seats} selected={person ? [person.id] : []}
         onPick={seat => focus(person?.id === seat.id ? null : seat)}>
@@ -26,47 +25,27 @@ export function PublicTable({ table, onPrivate, setup }) {
   </section>;
 }
 
-export function Grimoire({ game, change, onReveal, reveal }) {
+export function Grimoire({ game, change }) {
   const [editing, setEditing] = useState(null);
   const selected = game.seats.find(seat => seat.id === editing);
-  const reminders = seat => [
-    seat.believed && seat.believed !== seat.role && `Cree ser ${roleName(seat.believed)}`,
-    seat.role && ROLES[seat.role].team !== seat.team && `Alineación · ${TEAMS[seat.team] ?? 'desconocida'}`,
-    !seat.alive && `Voto fantasma · ${ghostLabel[seat.ghost] ?? 'Sin confirmar'}`,
-    ...effectLabels(game, seat), ...seat.reminders, seat.notes,
-  ].filter(Boolean);
+  const reminders = seat => statuses(game, seat);
   const voted = scenes(game).filter(entry => entry.type === 'nomination');
   const block = !executions(game).length && voteStanding(game).nominee;
   const marked = game.seats.filter(seat => reminders(seat).length);
   return <section className="page-block">
-    <div className="page-title"><h1>Grimorio</h1>
-      {game.status === 'active' && <Button icon={Eye} onClick={onReveal}>Mostrar información</Button>}</div>
+    <div className="page-title"><h1>Grimorio</h1></div>
     <div className="panel flow-table grimoire">
-      <MarkedTable voted={voted} block={block} seats={game.seats} roles onPick={p => setEditing(p.id)} marker={p => reminders(p).length ? '!' : ''}>
+      <MarkedTable voted={voted} block={block} seats={game.seats} roles onPick={p => setEditing(p.id)}>
         <strong>{game.seats.filter(p => p.alive).length}/{game.seats.length}</strong><small>Vivos</small>
       </MarkedTable>
       <div className="flow-info">
-        {game.status === 'active' && <RotateTable change={change} />}
         <h2>Recordatorios</h2>
         {!marked.length && <p>Toca un asiento para editarlo o agregar una nota.</p>}
         {marked.map(seat => <button className="reminder-line" key={seat.id} onClick={() => setEditing(seat.id)}>
-          <strong>{seat.name}</strong><span>{reminders(seat).join(' · ')}</span>
+          <strong>{seat.name}</strong><StatusList items={reminders(seat)} />
         </button>)}
       </div>
     </div>
-    <details className="panel content-panel day-roster">
-      <summary>Lista de asientos · {game.seats.length}</summary>
-      <div className="seat-directory">{game.seats.map((seat, index) => <button type="button"
-        key={seat.id} onClick={() => setEditing(seat.id)} aria-label={'Editar asiento de ' + seat.name}>
-        <RoleIcon role={seat.role} size={21} />
-        <span><strong>{index + 1} · {seat.name}</strong>
-          <span>{roleName(seat.role)} · {TEAMS[seat.team] ?? '—'}</span>
-          <small>{seat.feignsDeath ? 'Aparenta estar muerto' : seat.alive ? 'Vivo' : 'Muerto'}</small>
-        </span>
-        <ChevronRight size={16}/>
-      </button>)}</div>
-    </details>
-    {game.status === 'active' && <TravellerPanel game={game} change={change} reveal={reveal} />}
     {selected && <SeatEditor key={selected.id} seat={selected} game={game} onClose={() => setEditing(null)} change={change} />}
   </section>;
 }
@@ -75,14 +54,45 @@ const effectTitle = id => ({
   retained: 'Habilidad retenida', double: 'Doble acción', sober: 'Sobriedad', madness: 'Locura',
 })[id] ?? roleName(id);
 
-function SeatEditor({ seat, game, onClose, change }) {
-  const [value, setValue] = useState({
+function SeatSummary({ game, seat }) {
+  const items = statuses(game, seat);
+  const events = game.events.filter(entry =>
+    [entry.step?.actor, entry.player, entry.from, entry.to, entry.input?.secondary, entry.subject?.id].includes(seat.id) ||
+    [entry.targets, entry.input?.targets, entry.input?.recipients].some(ids => ids?.includes(seat.id))
+  ).reverse();
+  return <section className="seat-summary">
+    <div className="step-title">
+      <RoleIcon role={seat.role} />
+      <div><h3>{roleName(seat.role)}</h3>
+        <small>{seat.alive ? 'Vivo' : 'Muerto'} · {TEAMS[seat.team] ?? 'Alineación desconocida'}</small></div>
+    </div>
+    <p>{ROLES[seat.role]?.prompt}</p>
+    {seat.redHerring && <p>Señuelo · {nameOf(game, seat.redHerring)}</p>}
+    {items.length > 0 && <StatusList items={items} />}
+    {events.length > 0 && <div className="seat-results">
+      <h3>Actividad reciente</h3>
+      {events.map(entry => <article key={entry.id}>
+        <strong>{entry.phase === 'night' ? 'Noche' : 'Día'} {entry.round} · {summary(game, entry)}</strong>
+        <div>{eventDetails(game, entry)}</div>
+      </article>)}
+    </div>}
+  </section>;
+}
+
+export function SeatEditor({ seat, game, onClose, change }) {
+  const latestEdit = game.log.findLast(entry => entry.delta?.seats || entry.kind === 'undo');
+  const [value, saveDraft, clearDraft, draftError] = usePending(`vigilia/seat/${game.id}/${seat.id}/${latestEdit?.id ?? 'initial'}`, {
     role: seat.role, believed: seat.believed, alive: seat.alive, ghost: seat.ghost ?? 'unknown', team: seat.team,
     drunk: seat.drunk, poisoned: seat.poisoned, protected: seat.protected, used: seat.used,
     notes: seat.notes, redHerring: seat.redHerring, reminders: seat.reminders.join('\n'),
     link: seat.link || '', gained: seat.gained || '', gainedUsed: !!seat.gainedUsed,
     feignsDeath: !!seat.feignsDeath, charged: !!seat.charged,
   });
+  const setValue = edit => saveDraft(edit(value));
+  function close() {
+    clearDraft();
+    onClose();
+  }
   const [remove, setRemove] = useState([]);
   const applied = game.effects.map((effect, index) => ({ ...effect, index })).filter(e => e.target === seat.id);
   const linked = { grandmother: 'Nieto', evil_twin: 'Gemelo', lleech: 'Huésped',
@@ -95,7 +105,7 @@ function SeatEditor({ seat, game, onClose, change }) {
     value.role === 'fortune_teller' && (!value.redHerring || game.seats.find(p => p.id === value.redHerring)?.team !== 'good') && 'El señuelo debe tener alineación buena.',
     value.alive !== seat.alive && 'Cambiar la vida modifica el estado actual del asiento.',
   ].filter(Boolean);
-  return <Modal title={seat.name} onClose={onClose}>
+  return <Modal title={seat.name} onClose={close}>
     <form className="form-stack" onSubmit={async e => {
       e.preventDefault();
       const fields = { ...value, role: value.role || null, believed: value.believed || null, ghost: value.alive ? null : value.ghost, redHerring: value.redHerring || null,
@@ -103,9 +113,9 @@ function SeatEditor({ seat, game, onClose, change }) {
       if (await change(`Editó el asiento de ${seat.name}`, game => {
         game.effects = game.effects.filter((_, index) => !remove.includes(index));
         editSeat(game, seat.id, fields);
-      })) onClose();
+      })) close();
     }}>
-      <p>{seat.alive ? 'Vivo' : 'Muerto'} · {TEAMS[seat.team] ?? 'Alineación desconocida'}</p>
+      <SeatSummary game={game} seat={seat} />
       <div className="form-grid">
         <RolePicker label="Personaje real" value={value.role} roles={isTraveller(seat) ? gameCharacters(game).filter(id => ROLES[id].type === 'traveller') : rolesFor(game)} onChange={role => setValue(current => ({
           ...current, role, believed: role, team: ROLES[role]?.team ?? (isTraveller(seat) ? seat.team : null), used: false, redHerring: null,
@@ -132,8 +142,15 @@ function SeatEditor({ seat, game, onClose, change }) {
           <button key={key} type="button" className="chip" aria-pressed={value.ghost === key}
             onClick={() => field('ghost', key)}>{label}</button>)}</div>
       </div>}
-      <div className="checks">{Object.entries({ drunk: 'Ebriedad manual', poisoned: 'Veneno manual', protected: 'Protección manual', used: 'Habilidad gastada' }).map(([key, label]) =>
-        <label className="check-line" key={key}><input type="checkbox" checked={value[key]} onChange={e => field(key, e.target.checked)} /> {label}</label>)}</div>
+      <div className="status-switches" role="group" aria-label="Estados manuales">
+        {[
+          ['drunk', 'drunk', 'Ebriedad manual'], ['poisoned', 'poison', 'Veneno manual'],
+          ['protected', 'guard', 'Protección manual'], ['used', 'used', 'Habilidad gastada'],
+        ].map(([key, kind, label]) => <button type="button" className="chip" key={key}
+          aria-label={label} aria-pressed={!!value[key]} onClick={() => field(key, !value[key])}>
+          <StatusToken item={{ kind, label }} />{label}
+        </button>)}
+      </div>
       <details className="drawer">
         <summary>Habilidades y efectos</summary>
         <RolePicker label="Habilidad adquirida" roles={rolesFor(game).filter(id => id !== value.role)} value={value.gained}
@@ -153,7 +170,8 @@ function SeatEditor({ seat, game, onClose, change }) {
       <Field label="Recordatorios" hint="Uno por línea"><textarea maxLength={500} value={value.reminders} onChange={e => field('reminders', e.target.value)} /></Field>
       <Field label="Notas privadas"><textarea maxLength={1000} value={value.notes} onChange={e => field('notes', e.target.value)} /></Field>
       <Warnings items={warnings} />
-      <div className="actions"><Button onClick={onClose}>Cancelar</Button><Button variant="primary" type="submit">
+      {draftError && <p role="alert">{draftError}</p>}
+      <div className="actions"><Button onClick={close}>Cancelar</Button><Button variant="primary" type="submit">
         {warnings.length ? 'Guardar con avisos' : 'Guardar asiento'}</Button></div>
     </form>
   </Modal>;
@@ -168,7 +186,7 @@ export function RevealComposer({ game, onClose, show }) {
   const payload = {
     prompt: { title: text.trim() },
     players: { title: text.trim() || 'Personas', lines: selected.map(id => game.seats.find(seat => seat.id === id).name) },
-    roles: { title: text.trim() || 'Personajes', lines: selected.map(roleName) },
+    roles: { title: text.trim() || 'Personajes', roles: selected, lines: selected.map(roleName) },
     number: { title: number },
     binary: { title: binary },
   }[mode];

@@ -7,14 +7,15 @@ import { findSeat, impaired } from './state.js';
 import { Badge, Button, Field, Modal, RoleIcon, SeatSelect, Warnings } from './ui.jsx';
 import { usePending } from './pending.js';
 
-export function DayPowers({ game, change, reveal }) {
+export function DayPowers({ game, change, reveal, open, onClose }) {
   const actions = dayActions(game);
   const [window, setWindow, clear] = usePending(`vigilia/day-ability/${game.id}/${game.round}`, {});
   const selected = actions.find(a => a.id === window.id);
-  function close() { setWindow({ id: '' }); clear(); }
+  function close() { setWindow({ id: '' }); clear(); onClose(); }
   if (!actions.length) return null;
-  return <section className="panel content-panel day-powers">
-    <div className="split-heading"><h2>Habilidades del día</h2><Badge>Privado</Badge></div>
+  if (selected) return <DayPower key={selected.id} game={game} action={selected} change={change} onClose={close} reveal={reveal} />;
+  if (!open) return null;
+  return <Modal title="Poderes del día" onClose={close}>
     <div className="ability-list">{actions.map(action =>
       <button className="ability-choice" key={action.id} onClick={() => setWindow({ id: action.id })}>
         <RoleIcon role={action.kind} />
@@ -22,8 +23,7 @@ export function DayPowers({ game, change, reveal }) {
         {action.urgent && <Badge tone="warning">Pendiente</Badge>}
         <ChevronRight size={16} aria-hidden="true" />
       </button>)}</div>
-    {selected && <DayPower key={selected.id} game={game} action={selected} change={change} onClose={close} reveal={reveal} />}
-  </section>;
+  </Modal>;
 }
 
 function DayPower({ game, action, change, onClose, reveal }) {

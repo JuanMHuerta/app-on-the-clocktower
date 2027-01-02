@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, BookPlus, Check, ChevronRight, CopyPlus, Download, FileUp, Feather, LibraryBig, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, BookOpen, BookPlus, Check, ChevronRight, CopyPlus, Download, FileUp, Feather, LibraryBig, Plus, Search, Trash2 } from 'lucide-react';
 import { catalogIds, GROUPS, ROLES, roleName, TYPES } from './content.js';
 import { interactions } from './jinxes.js';
 import { copyName, countGroups, editions, exportScript, getScript, matchesRole, parseScript, removeScript, residentsOf, saveScript, scriptErrors, scriptsOf } from './scripts.js';
@@ -39,7 +39,7 @@ function download(script) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 
-function ScriptCard({ script, selected, choose, preview, edit, remove }) {
+function ScriptCard({ script, selected, choose, preview, edit, bags, remove }) {
   return <article className={`script-card panel${selected ? ' current' : ''}`}>
     <button className="script-preview" onClick={preview} aria-label={`Ver ${script.name}`}>
       <Cover art={script.art} />
@@ -55,6 +55,7 @@ function ScriptCard({ script, selected, choose, preview, edit, remove }) {
         {selected ? 'Elegido' : 'Elegir'}
       </Button>
       <button type="button" className="icon-button" aria-label={`Modificar copia de ${script.name}`} title="Modificar copia" onClick={edit}><CopyPlus size={19}/></button>
+      <Button icon={Archive} aria-label={`Bolsas de ${script.name}`} onClick={bags}>Bolsas</Button>
       <button type="button" className="icon-button" aria-label={`Exportar ${script.name}`} title="Exportar JSON" onClick={() => download(script)}><Download size={19}/></button>
       {!script.official && <button type="button" className="icon-button" aria-label={`Eliminar ${script.name}`} title="Eliminar" onClick={remove}><Trash2 size={18}/></button>}
     </div>
@@ -70,7 +71,7 @@ function readDraft() {
   return null;
 }
 
-export function ScriptLibrary({ book, save, busy, navigate, onGuide }) {
+export function ScriptLibrary({ book, save, busy, navigate, onGuide, onBags }) {
   const [editing, setEditing] = useState(null);
   const [pending, setPending] = useState(readDraft);
   const [removing, setRemoving] = useState(null);
@@ -112,6 +113,7 @@ export function ScriptLibrary({ book, save, busy, navigate, onGuide }) {
   function card(script) {
     return <ScriptCard key={script.id} script={script} selected={script.id === current.id}
       choose={() => choose(script.id)} preview={() => onGuide(script)}
+      bags={() => onBags(script.id)}
       edit={() => begin({ ...blank, roles: script.roles, name: copyName(book, script.name),
         base: script.name, art: script.art, description: script.official ? '' : script.description, author: script.author ?? '' })}
       remove={() => setRemoving(script)} />;

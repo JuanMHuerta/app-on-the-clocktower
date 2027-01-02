@@ -10,12 +10,13 @@ import { clueWarnings, nightAnswer } from './night-answers.js';
 import { answerText, nightCards } from './night-cards.js';
 import { replacementOptions, taskProblem } from './powers.js';
 import { suggestedBluffs } from './setup.js';
-import { Bluffs, RecordedNightTable, RolePicker, TableCircle } from './table.jsx';
+import { Bluffs, MayorRedirectPicker, RecordedNightTable, RolePresence, RolePicker, TableCircle } from './table.jsx';
 import { nightLinks } from './night-arrows.jsx';
 import { Badge, Button, Field, RoleIcon, SeatSelect, Warnings } from './ui.jsx';
 
 function TaskField({ game, field, value, change }) {
-  const { label, type, options, optional } = field;
+  const { key, label, type, options, optional } = field;
+  if (key === 'redirect') return <MayorRedirectPicker seats={options.map(id => findSeat(game, id))} value={value} onChange={change} />;
   if (type === 'role') return <RolePicker label={label} roles={options} value={value} onChange={change} />;
   if (type === 'person') return <Field label={label}>
     <SeatSelect value={value} seats={options.map(id => findSeat(game, id))} onChange={change} blank={optional ? 'Nadie' : undefined} />
@@ -54,10 +55,18 @@ function Replacements({ task, game, draft, update }) {
 }
 
 export function ShowCards({ cards, show }) {
-  return cards.map(({ label, payload }, i) => <button key={i} type="button" className="show-card" onClick={() => show(payload)}>
+  return cards.map(({ label, payload, recipientId }, i) => recipientId || (payload.roles && label === 'Coartadas')
+    ? <Button key={recipientId ?? i} icon={Eye} onClick={() => show(payload, recipientId)}>
+      {recipientId ? label : 'Mostrar coartadas'}</Button>
+    : <button key={i} type="button" className="show-card" onClick={() => show(payload)}>
     <span><small>{label}</small><strong>{[label !== payload.title && payload.title, ...payload.lines ?? []].filter(Boolean).join(' · ') || label}</strong></span>
     <span><Eye size={18} />Mostrar</span>
   </button>);
+}
+
+export function individualBluffs(game, input) {
+  return Object.entries(input.bluffsBySeat ?? {}).map(([id, roles]) =>
+    `${nameOf(game, id)} · ${roles.map(roleName).join(' · ')}`);
 }
 
 export function actionSummary(game, input) {
@@ -69,6 +78,7 @@ export function actionSummary(game, input) {
     input.answer != null && 'Respuesta · ' + answerText(game, input.answer),
     input.override, input.message,
     input.bluffs?.length && 'Coartadas · ' + input.bluffs.map(roleName).join(' · '),
+    ...individualBluffs(game, input),
     input.abnormal && 'Funcionamiento anómalo', input.note,
   ].filter(Boolean);
 }
@@ -82,7 +92,7 @@ const specialHints = {
   notify: 'Muestra el mensaje en privado y vuelve al asistente.',
 };
 
-export function PowerStep({ game, step, change, reveal, next, previous, onRecorded }) {
+export function PowerStep({ game, alerts, step, change, reveal, next, previous, onRecorded }) {
   const { kind } = step;
   const entry = game.nightActions[step.id];
   const saved = entry?.status === 'recorded';
@@ -90,7 +100,11 @@ export function PowerStep({ game, step, change, reveal, next, previous, onRecord
   const plan = plannedCue(game, step) ?? plannedLink(game, step) ?? (initial.preset?.length ? { targets: initial.preset } : null);
   const [draft, update, clear, pendingError] = usePending(`vigilia/night/${game.id}/${game.round}/${step.id}`, {
     targets: initial.preset ?? [], answer: null, note: '', override: '',
-    bluffs: initial.bluffs ? suggestedBluffs(initial.bluffs, game.setup[kind + 'Bluffs']) : [], ...plan,
+    bluffs: initial.bluffs && !initial.snitchRecipients ? suggestedBluffs(initial.bluffs, game.setup[kind + 'Bluffs']) : [],
+    ...(initial.snitchRecipients && { bluffsBySeat: Object.fromEntries(initial.snitchRecipients.map(seat => [
+      seat.id, suggestedBluffs(initial.bluffs, game.setup.snitchBluffsByRole?.[seat.role] ?? game.setup.snitchBluffs),
+    ])) }),
+    ...plan,
   });
   const task = nightTask(game, step, draft);
   const { actor, chosen, count } = task;
@@ -103,7 +117,12 @@ export function PowerStep({ game, step, change, reveal, next, previous, onRecord
     ...draft, answer: draft.override.trim() ? null : keyAnswer,
     note: draft.note.trim(), override: draft.override.trim(), targets: chosen.map(p => p.id),
   };
-  if (task.bluffs) input.bluffs = [...new Set(input.bluffs.filter(id => task.bluffs.includes(id)))];
+  const allowedBluffs = value => [...new Set((value ?? []).filter(id => task.bluffs.includes(id)))];
+  if (task.snitchRecipients) {
+    delete input.bluffs;
+    input.bluffsBySeat = Object.fromEntries(task.snitchRecipients.map(seat =>
+      [seat.id, allowedBluffs(draft.bluffsBySeat?.[seat.id])]));
+  } else if (task.bluffs) input.bluffs = allowedBluffs(input.bluffs);
   for (const field of task.fields) {
     if (field.type === 'person' && !field.optional && field.options.length === 1) input[field.key] = field.options[0];
   }
@@ -113,7 +132,6 @@ export function PowerStep({ game, step, change, reveal, next, previous, onRecord
   const answerRequired = answer && input.answer == null && !input.override;
   const targets = input.targets;
   const canPass = task.player && !task.variable;
-  const names = game.seats.map(({ name, id }) => ({ name, id }));
   function choose(targets) {
     return update({ targets, answer: null, secondary: '', redirect: '', override: '', life: {} });
   }
@@ -138,18 +156,30 @@ export function PowerStep({ game, step, change, reveal, next, previous, onRecord
     }
   }
   const results = game.events.findLast(e => e.type === 'nightAction' && e.round === game.round && e.step.id === step.id);
-  return <section className="panel content-panel step-panel">
+  return <>
+    {saved && entry.input.targets?.length ?
+      <RecordedNightTable seats={game.seats} actor={step.actor}
+        source={nightTask(game, step, entry.input).picker?.id} input={entry.input} />
+      : !saved && count > 0 ?
+        <TableCircle seats={game.seats} roles actor={step.actor}
+          links={nightLinks(task.picker?.id ?? step.actor, targets, input.redirect)}
+          selected={targets} numberSelection={count > 1} onPick={pick} allowed={task.seats.map(p => p.id)} label="Elegir objetivos">
+          <small>{targets.length}/{count}</small>
+          <strong>{chosen.map(p => p.name).join(' · ') || 'Elige'}</strong>
+        </TableCircle>
+      : <TableCircle seats={game.seats} roles actor={step.actor}>
+        <strong>{title}</strong>
+      </TableCircle>}
+    <section key={step.id} className="panel content-panel step-panel">
     <div className="step-title">
       <RoleIcon role={icon} size={24} />
-      <div><div className="section-label">{actor ? title : 'Narrador'}</div>
+      <div><div className="section-label">{actor ? 'Despierta · ' + title : 'Narrador'}</div>
         <h2>{kind === 'snitch' ? 'Despierta a los esbirros' : actor ? actor.name : title}</h2></div>
       {entry && <Badge tone={saved ? 'green' : 'warning'}>{saved ? 'Registrado' : 'Omitido'}</Badge>}
     </div>
     {saved ? <div className="recorded">
-      <RecordedNightTable seats={task.player ? names : game.seats} actor={step.actor}
-        source={nightTask(game, step, entry.input).picker?.id} input={entry.input} />
       {[...actionSummary(game, entry.input), ...results?.changes ?? []].map((text, i) => <p key={i}>{text}</p>)}
-      <div className="actions"><Button onClick={previous}>Anterior</Button><Button icon={ArrowDown} onClick={next}>Siguiente</Button></div>
+      <div className="step-controls"><Button onClick={previous}>Anterior</Button><Button variant="primary" icon={ArrowDown} onClick={next}>Siguiente</Button></div>
     </div> : <>
       <p className="ability-hint">{specialHints[kind] ?? ROLES[kind]?.prompt}</p>
       {task.picker && task.picker !== actor && <strong>Decide · {task.picker.name}</strong>}
@@ -159,7 +189,7 @@ export function PowerStep({ game, step, change, reveal, next, previous, onRecord
       {kind === 'snitch' && <p>Uno por uno · {game.seats.filter(p => ROLES[p.role]?.type === 'minion' &&
         p.role !== 'marionette').map(p => p.name).join(' · ') || 'Nadie'}</p>}
       {kind === 'lunatic' && <p>Cree ser {roleName(actor.believed)}.</p>}
-      <Warnings items={warnings} />
+      <Warnings items={[...alerts, ...warnings]} />
       {plan && <div className="split-heading">
         <p>Bolsa · {plan.role ? roleName(plan.role) : plan.targets.map(id => nameOf(game, id)).join(' · ')}</p>
         {(plan.role ? draft.role !== plan.role : plan.targets.join('/') !== targets.join('/')) &&
@@ -169,12 +199,6 @@ export function PowerStep({ game, step, change, reveal, next, previous, onRecord
         <div className="split-heading night-target-heading">
           <h3>{task.label}</h3>{canPass && <Button icon={Eye} onClick={ask}>Pasar al jugador</Button>}
         </div>
-        <TableCircle seats={task.player ? names : game.seats} actor={step.actor}
-          links={nightLinks(task.picker?.id ?? step.actor, targets, input.redirect)}
-          selected={targets} numberSelection={count > 1} onPick={pick} allowed={task.seats.map(p => p.id)} label="Elegir objetivos">
-          <small>{targets.length}/{count}</small>
-          <strong>{chosen.map(p => p.name).join(' · ') || 'Elige'}</strong>
-        </TableCircle>
         {!task.player && chosen.length > 0 && <details className="drawer"><summary>Detalles privados de las personas señaladas</summary>
           <ul className="night-targets" aria-label="Personas seleccionadas">{chosen.map(p =>
           <li key={p.id}><RoleIcon role={p.role} /><div><strong>{p.name} · {roleName(p.role)}</strong>
@@ -187,16 +211,20 @@ export function PowerStep({ game, step, change, reveal, next, previous, onRecord
           <option value="">Decisión privada</option><option value="live">Vivir</option><option value="die">Morir</option>
         </select>
       </Field>)}
-      {task.bluffs && <><h3>Coartadas</h3><Bluffs label={'Coartadas · ' + title} value={input.bluffs} options={task.bluffs} onChange={bluffs => update({ bluffs })} /></>}
+      {task.snitchRecipients ? task.snitchRecipients.map(seat => <div className="night-plan" key={seat.id}>
+        <h3>Coartadas · {seat.name}</h3>
+        <Bluffs label={'Coartadas · ' + seat.name} value={input.bluffsBySeat[seat.id]} options={task.bluffs}
+          onChange={bluffs => update({ bluffsBySeat: { ...input.bluffsBySeat, [seat.id]: bluffs } })} />
+      </div>) : task.bluffs && <><h3>Coartadas</h3><Bluffs label={'Coartadas · ' + title} value={input.bluffs} options={task.bluffs} onChange={bluffs => update({ bluffs })} /></>}
       {answer && <div className="answer-box">
         <h3>{answer.label}</h3>
         {answer.help && <p>{answer.help}</p>}
         {answer.options.length > 0 ? <div className="clue-choices">{answer.options.map(value =>
           <button className="chip" key={value} aria-pressed={input.answer === value} onClick={() => update({ answer: value, override: '' })}>
-            {ROLES[value] && <RoleIcon role={value} />}{answerText(game, value)}
+            {ROLES[value] && <RoleIcon role={value} />}{answerText(game, value)}<RolePresence role={value} />
           </button>)}</div> : <p>Escribe una respuesta manual para esta combinación.</p>}
       </div>}
-      <ShowCards cards={cards} show={payload => reveal(payload, step.id)} />
+      <ShowCards cards={cards} show={(payload, recipientId) => reveal(payload, step.id, null, recipientId)} />
       {rolesFor(game).includes('mathematician') && actor && kind !== 'notify' && <label className="check-line">
         <input type="checkbox" checked={!!draft.abnormal} onChange={e => update({ abnormal: e.target.checked })} />Falló por otra habilidad
       </label>}
@@ -214,5 +242,5 @@ export function PowerStep({ game, step, change, reveal, next, previous, onRecord
         </Button>
       </div>
     </>}
-  </section>;
+  </section></>;
 }

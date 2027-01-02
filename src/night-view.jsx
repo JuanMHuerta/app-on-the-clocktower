@@ -1,13 +1,13 @@
 import { newId } from './id.js';
 import { evilInfo, hiddenTeam, pickedGoon, truthMode } from './abilities.js';
 import { useEffect, useState } from 'react';
-import { ArrowDown, Check, ChevronDown, CircleHelp, Dices, Eye, ListOrdered, Moon, Plus, Repeat2, SkipForward, Sunrise, X } from 'lucide-react';
+import { ArrowDown, Check, ChevronDown, CircleHelp, Dices, Eye, Flower2, ListOrdered, Moon, Plus, Repeat2, SkipForward, Sunrise, X } from 'lucide-react';
 import { rolesFor, roleName, roleType, ROLES, SPECIAL, TEAMS } from './content.js';
 import { nameOf, phaseLabel } from './model.js';
-import { basicSteps, bluffsFor, deathFor, event, effectLabels, findSeat, guarded, impairmentCauses, impToymaker, infoKinds, information, nightSteps, pairTypes, previousExecutionDeath, registersAs, resolveNight, successorOptions, targetsFor, works } from './rules.js';
+import { basicSteps, bluffsFor, deathFor, event, effectLabels, findSeat, guarded, impairmentCauses, impToymaker, infoKinds, information, nightSteps, pairTypes, previousExecutionDeath, registersAs, resolveNight, scenes, successorOptions, targetsFor, works } from './rules.js';
 import { neighbors } from './state.js';
 import { Badge, Button, Field, Modal, RoleIcon, SeatSelect, Warnings } from './ui.jsx';
-import { TableCircle, Bluffs, RecordedNightTable, RoleCard } from './table.jsx';
+import { TableCircle, Bluffs, MayorRedirectPicker, RecordedNightTable, RoleCard } from './table.jsx';
 import { nightLinks } from './night-arrows.jsx';
 import { plannedInformation, suggestedBluffs } from './setup.js';
 
@@ -110,9 +110,9 @@ function TargetDetails({ game, targets, pairType, choice }) {
   })}</ul>;
 }
 
-function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
+function StepForm({ game, alerts, step, change, reveal, next, previous, onRecorded }) {
   const entry = game.nightActions[step.id];
-  const [randomWarning, setRandomWarning] = useState('');
+  const [randomWarning, setRandomWarning] = useState(null);
   const plan = plannedInformation(game, step);
   const planKey = plan ? `/${plan.answer}/${plan.targets.join('/')}` : '';
   const [draft, update, clear, pendingError] = usePending(`vigilia/night/${game.id}/${game.round}/${step.id}${planKey}`, {
@@ -129,7 +129,6 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
   const { demons, minions, shownDemons, shownMinions } = evilInfo(game);
   const targetCount = pair || step.kind === 'fortune_teller' ? 2 : playerChooses ? 1 : 0;
   const seats = targetsFor(game, step);
-  const tableSeats = playerChooses ? game.seats.map(({ id, name }) => ({ id, name })) : game.seats;
   const targets = [...new Set(draft.targets.filter(id => seats.some(seat => seat.id === id)))];
   const pool = isInfo ? information(game, step, targets) : null;
   const answerOptions = pool ? Object.keys(answerStatuses).flatMap(status => pool.choices.filter(option => option.status === status)) : [];
@@ -171,7 +170,7 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
     caution && 'El paso de veneno está pendiente u omitido. Confirma el estado antes de resolver.',
     (demonInfo || minionInfo) && game.seats.some(seat => !seat.role) && 'Hay personajes sin asignar. Revisa quién debe ver esta información.',
     step.kind === 'imp' && target && !target.role && 'El personaje del objetivo está sin registrar. Revisa si tiene una protección.',
-    randomWarning,
+    randomWarning?.step === step.id && randomWarning.message,
     pendingError,
   ].filter(Boolean);
 
@@ -182,12 +181,13 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
     if (pair && choice?.value === 0) return { title: '0' };
     if (choice) return {
       title: answerLabel(choice.value),
+      roles: ROLES[choice.value] ? [choice.value] : undefined,
       lines: pair ? targets.map(id => nameOf(game, id)) : [],
       plain: playerChooses,
     };
     if (minionInfo) return { title: 'Demonio', lines: shownDemons.map(seat => seat.name) };
     if (step.kind === 'spy') return spyCard(game);
-    if (['new_imp', 'scarlet_woman'].includes(step.kind)) return { title: 'Tu nuevo personaje', lines: [roleName(actor?.role)] };
+    if (['new_imp', 'scarlet_woman'].includes(step.kind)) return { title: 'Tu nuevo personaje', roles: [actor.role], lines: [roleName(actor.role)] };
     return null;
   }
 
@@ -208,10 +208,10 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
   function random() {
     const candidates = randomChoice(game, step, targets);
     if (!candidates.length) {
-      setRandomWarning('No hay respuestas compatibles con los datos registrados.');
+      setRandomWarning({ step: step.id, message: 'No hay respuestas compatibles con los datos registrados.' });
       return;
     }
-    setRandomWarning('');
+    setRandomWarning(null);
     const selected = candidates[Math.floor(Math.random() * candidates.length)];
     update({ answer: selected.value, targets: selected.targets, override: '' });
   }
@@ -231,14 +231,32 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
     reveal({ title: targetCount === 2 ? 'Elige dos personas' : 'Elige una persona', options, targetCount }, step.id,
       selected => setTargets(selected.map(index => game.seats[index].id)));
   }
-  function showCard(title, lines) {
+  function showCard(title, lines, roles) {
     return <button className="show-card" type="button" aria-label={`Mostrar ${title.toLowerCase()}`}
-      disabled={!lines.length} onClick={() => reveal({ title, lines }, step.id)}>
+      disabled={!lines.length} onClick={() => reveal({ title, lines, roles }, step.id)}>
       <span><small>{title}</small><strong>{lines.join(' · ') || 'Sin registrar'}</strong></span>
       <span><Eye size={18} />Mostrar</span>
     </button>;
   }
-  return <section className="panel content-panel step-panel">
+  return <>
+    {saved && entry.input.targets?.length ?
+      <RecordedNightTable seats={game.seats} actor={step.actor} input={entry.input} /> :
+      !saved && targetCount > 0 && toymaker !== 'required' ?
+        <TableCircle seats={game.seats} roles actor={step.actor} selected={targets} onPick={pick}
+          links={nightLinks(step.actor, targets, canRedirect ? draft.redirect : null)}
+          allowed={seats.map(seat => seat.id)} label="Elegir objetivos">
+          <small>{targets.length}/{targetCount}</small>
+          <strong>{targets.length ? targets.map(id => nameOf(game, id)).join(' · ') : 'Elige'}</strong>
+        </TableCircle>
+      : referenceTargets.length ? <TableCircle seats={game.seats} roles actor={step.actor} label={referenceLabel}
+        links={nightLinks(step.actor, referenceTargets)}>
+        <small>{referenceLabel}</small>
+        <strong>{referenceTargets.map(id => nameOf(game, id)).join(' · ')}</strong>
+      </TableCircle> :
+      <TableCircle seats={game.seats} roles actor={wake.map(p => p.id)}>
+        <small>{phaseLabel(game)}</small><strong>{name(step)}</strong>
+      </TableCircle>}
+    <section key={step.id} className="panel content-panel step-panel">
     <div className="step-title">
       {!playerChooses && <RoleIcon role={minionInfo ? 'spy' : demonInfo ? 'imp' : step.kind} size={24} />}
       <div><div className="section-label">{toymaker === 'required' && !entry ? 'Juguetero' :
@@ -247,19 +265,18 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
       {entry && <Badge tone={saved ? 'green' : 'warning'}>{saved ? 'Registrado' : 'Omitido'}</Badge>}
     </div>
     {saved ? <div className="recorded">
-      <RecordedNightTable seats={tableSeats} actor={step.actor} input={entry.input} />
       {!!entry.input.targets?.length && <p>Elección · {entry.input.targets.map(id => nameOf(game, id)).join(', ')}</p>}
       {entry.input.answer != null && <p>Respuesta · {answerLabel(entry.input.answer)}</p>}
       {!!entry.input.bluffs?.length && <p>Coartadas · {entry.input.bluffs.map(roleName).join(', ')}</p>}
       {entry.input.override && <p>Respuesta manual · {entry.input.override}</p>}
       {entry.input.note && <p>{entry.input.note}</p>}
       {game.events.findLast(value => value.type === 'nightAction' && value.step.id === step.id && value.round === game.round)?.changes.map(text => <p key={text}>{text}</p>)}
-      <div className="actions"><Button onClick={previous}>Anterior</Button><Button icon={ArrowDown} onClick={next}>Siguiente</Button></div>
+      <div className="step-controls"><Button onClick={previous}>Anterior</Button><Button variant="primary" icon={ArrowDown} onClick={next}>Siguiente</Button></div>
     </div> : toymaker === 'required' ? <>
       <p>El Diablillo se queda dormido. Debe pasar esta noche sin atacar por el Juguetero.</p>
       <Button variant="primary" icon={Check} onClick={() => record('recorded', true)}>Registrar noche sin ataque</Button>
     </> : <>
-      <Warnings items={warnings} />
+      <Warnings items={[...alerts, ...warnings]} />
       {plan && <div className="split-heading">
         <p>Bolsa · {plan.answer === 0 ? '0 forasteros' : [roleName(plan.answer), ...plan.targets.map(id => nameOf(game, id))].join(' · ')}</p>
       </div>}
@@ -267,36 +284,25 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
       {minionInfo && showCard('Demonio', shownDemons.map(seat => seat.name))}
       {demonInfo && <>
         {!!shownMinions.length && showCard('Esbirros', shownMinions.map(seat => seat.name))}
-        {game.seats.some(p => p.role === 'lunatic') && showCard('Tu personaje', demons.map(p => roleName(p.role)))}
+        {game.seats.some(p => p.role === 'lunatic') && showCard('Tu personaje', demons.map(p => roleName(p.role)), demons.map(p => p.role))}
         {game.seats.some(p => p.role === 'lunatic') && showCard('Lunático', game.seats.filter(p => p.role === 'lunatic').map(p => p.name))}
         <h3>Coartadas</h3>
         <Bluffs options={bluffs} value={validBluffs} onChange={bluffs => update({ bluffs })} />
         <Button icon={Eye} disabled={!validBluffs.length || validBluffs.length !== Math.min(3, bluffs.length)}
-          onClick={() => reveal({ title: 'Coartadas', lines: validBluffs.map(id => roleName(id) + ' · ' + roleType(id)) }, step.id)}>Mostrar coartadas</Button>
+          onClick={() => reveal({ title: 'Coartadas', roles: validBluffs, lines: validBluffs.map(id => roleName(id) + ' · ' + roleType(id)) }, step.id)}>Mostrar coartadas</Button>
       </>}
       {targetCount > 0 && <>
         <div className="split-heading night-target-heading">
           <h3>{instructions[step.kind]}</h3>
           {playerChooses && <Button icon={Eye} onClick={showPlayerChoices}>Pasar al jugador</Button>}
         </div>
-        <TableCircle seats={tableSeats} actor={step.actor} selected={targets} onPick={pick}
-          links={nightLinks(step.actor, targets, canRedirect ? draft.redirect : null)}
-          allowed={seats.map(seat => seat.id)} label="Elegir objetivos">
-          <small>{targets.length}/{targetCount}</small>
-          <strong>{targets.length ? targets.map(id => nameOf(game, id)).join(' · ') : 'Elige'}</strong>
-        </TableCircle>
         {!playerChooses && targets.length > 0 && <details className="drawer">
           <summary>Detalles privados de las personas señaladas</summary>
           <TargetDetails game={game} targets={targets} pairType={pairTypes[step.kind]} choice={choice} />
         </details>}
       </>}
-      {!!referenceTargets.length && <TableCircle seats={game.seats} actor={step.actor} label={referenceLabel}
-        links={nightLinks(step.actor, referenceTargets)}>
-        <small>{referenceLabel}</small>
-        <strong>{referenceTargets.map(id => nameOf(game, id)).join(' · ')}</strong>
-      </TableCircle>}
-      {canRedirect && <Field label="Redirigir la muerte del Alcalde"><SeatSelect seats={game.seats.filter(seat => seat.id !== target.id)}
-        value={draft.redirect} onChange={redirect => update({ redirect, successor: '' })} blank="Permitir la muerte del Alcalde" /></Field>}
+      {canRedirect && <MayorRedirectPicker seats={game.seats.filter(seat => seat.id !== target.id)}
+        value={draft.redirect} onChange={redirect => update({ redirect, successor: '' })} />}
       {successors.length > 0 && <Field label="Nuevo Diablillo">
         <SeatSelect seats={game.seats.filter(seat => successors.includes(seat.id))} blank={successors.length === 1 ? `Automático · ${nameOf(game, successors[0])}` : 'Elige a quien hereda'}
           value={draft.successor} onChange={successor => update({ successor })} />
@@ -329,10 +335,46 @@ function StepForm({ game, step, change, reveal, next, previous, onRecorded }) {
       </div>
       {toymaker === 'optional' && <Button onClick={() => record('recorded', true)}>El Diablillo decide no atacar</Button>}
     </>}
-  </section>;
+  </section></>;
 }
 
-export function NightView({ game, change, reveal, advance }) {
+const dawnStep = 'dawn';
+
+function PlaceRoses({ game, pending, advance, busy }) {
+  const events = scenes(game);
+  const deaths = new Set(events.filter(entry => entry.type === 'death' && !entry.hidden).map(entry => entry.player));
+  const seatsToMark = game.seats.filter(seat => !seat.alive && seat.publicAlive !== false && deaths.has(seat.id));
+  const revived = game.seats.filter(seat => seat.alive && seat.publicAlive === false &&
+    events.some(entry => entry.type === 'revival' && entry.player === seat.id));
+
+  return <>
+    <TableCircle seats={game.seats} selected={seatsToMark.map(seat => seat.id)} label="Asientos al amanecer">
+      <small>Fin de la noche</small>
+      <strong>{seatsToMark.length === 1 ? '1 rosa' : `${seatsToMark.length} rosas`}</strong>
+    </TableCircle>
+    <section className="panel content-panel step-panel">
+      <div className="step-title"><Flower2 size={28} aria-hidden="true" /><div>
+        <div className="section-label">Último paso de la noche</div>
+        <h2>Colocar rosas</h2>
+      </div></div>
+      <Warnings items={pending ? [`Quedan ${pending} pasos pendientes. Se conservarán como acciones sin registrar.`] : []} />
+      {seatsToMark.length ? <>
+        <p>Antes de despertar a la mesa, pon una rosa frente a cada persona de la lista.</p>
+        <ul className="night-targets" aria-label="Jugadores que reciben una rosa">
+          {seatsToMark.map(seat => <li key={seat.id}><Flower2 size={19} aria-hidden="true" />
+            <strong>{seat.name}</strong>
+          </li>)}
+        </ul>
+      </> : <p>No hay nuevas muertes que marcar.</p>}
+      {revived.length > 0 && <p>Vuelven a la vida · {revived.map(seat => seat.name).join(', ')}</p>}
+      <div className="step-controls dawn-controls">
+        <Button icon={Sunrise} variant="primary" disabled={busy} onClick={() => advance()}>Empezar el día</Button>
+      </div>
+    </section>
+  </>;
+}
+
+export function NightView({ game, change, reveal, advance, busy }) {
   const steps = nightSteps(game);
   const preferred = steps.find(step => !game.nightActions[step.id]);
   const [position, savePosition] = usePending(`vigilia/order/${game.id}/${game.round}`, { selected: '' });
@@ -341,57 +383,56 @@ export function NightView({ game, change, reveal, advance }) {
   function setSelected(selected) {
     savePosition({ selected });
     setExpanded(false);
-    window.scrollTo(0, 0);
+    if (window.scrollY) window.scrollTo(0, 0);
   }
-  const step = steps.find(entry => entry.id === position.selected) ?? preferred;
-  const maskedOrder = !!step && (!!step.actor || ['minions', 'demon_info'].includes(step.kind));
+  const step = position.selected === dawnStep ? null : steps.find(entry => entry.id === position.selected) ?? preferred;
+  const maskedOrder = !!step;
   const completed = steps.filter(entry => game.nightActions[entry.id]).length;
   const current = steps.indexOf(step);
   const Step = basicSteps.includes(step?.kind) ? StepForm : PowerStep;
-  const alerts = preparedAlerts(game, steps);
+  const alerts = step ? preparedAlerts(game, [step]).map(alert => alert.message) : [];
   useEffect(() => {
     function navigateByKey(e) {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || e.isComposing ||
           document.querySelector('dialog[open]') || e.target.closest('input,select,textarea,[contenteditable]')) return;
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       const index = current < 0 ? steps.length : current;
-      const destination = steps[index + (e.key === 'ArrowLeft' ? -1 : 1)];
-      if (destination) {
+      const nextIndex = index + (e.key === 'ArrowLeft' ? -1 : 1);
+      if (nextIndex >= 0 && nextIndex <= steps.length) {
         e.preventDefault();
-        setSelected(destination.id);
+        setSelected(steps[nextIndex]?.id ?? dawnStep);
       }
     }
     document.addEventListener('keydown', navigateByKey);
     return () => document.removeEventListener('keydown', navigateByKey);
   });
-  return <section className="page-block">
-    <div className="page-title"><div><h1>{phaseLabel(game)}</h1></div>
-      <Button icon={Sunrise} variant={preferred ? "secondary" : "primary"} onClick={advance}>Amanecer</Button></div>
-    <Warnings items={[
-      ...alerts.filter(alert => alert.stepId === step?.id).map(alert => alert.message),
-      alerts.some(alert => alert.stepId !== step?.id) && 'Hay información preparada afectada. Revisa el orden en privado antes de despertar a esa persona.',
-    ].filter(Boolean)} />
-    {!!steps.length && !maskedOrder && <progress aria-label="Progreso de la noche" value={completed} max={steps.length} />}
-    <div className={`night-layout${maskedOrder ? ' masked-order' : ''}`}>
-      <button className="order-toggle" aria-expanded={expanded} aria-controls={!maskedOrder || expanded ? 'night-steps' : undefined}
+  return <section className="page-block night-play">
+    <div className="page-title">
+      <h1>{phaseLabel(game)}</h1>
+      <button className="order-toggle" aria-label="Orden nocturno" aria-expanded={expanded} aria-controls={expanded ? 'night-steps' : undefined}
         onClick={() => setExpanded(!expanded)}>
-        <ListOrdered size={19} /> Orden nocturno{!maskedOrder && ` · ${completed}/${steps.length}`} <ChevronDown size={18} />
+        <ListOrdered size={19} /><span className="order-caption">Orden nocturno</span><span>{completed}/{steps.length + 1}</span> <ChevronDown size={18} />
       </button>
-      {(!maskedOrder || expanded) && <aside id="night-steps" className={`panel night-index ${expanded ? "expanded" : ""}`} aria-label="Orden nocturno">
-        <div className="split-heading"><h3>Orden nocturno</h3>{!maskedOrder && <Badge>{completed}/{steps.length}</Badge>}</div>
+      {!preferred && <Button icon={Sunrise} aria-pressed={!step} onClick={() => setSelected(dawnStep)}>Amanecer</Button>}
+    </div>
+    <div className={`night-layout${maskedOrder ? ' masked-order' : ''}`}>
+      {expanded && <aside id="night-steps" className="panel night-index expanded" aria-label="Orden nocturno">
         {steps.map(entry => <button type="button" className="night-item" key={entry.id} aria-current={step?.id === entry.id ? 'step' : undefined}
           onClick={() => setSelected(entry.id)}>
           <span className="step-dot">{game.nightActions[entry.id]?.status === 'skipped' ? <SkipForward size={15} aria-label="Omitido" /> :
             game.nightActions[entry.id] ? <Check size={15} aria-label="Registrado" /> : <Moon size={14} />}</span>
           <span><strong>{name(entry)}</strong>{entry.actor && <small>{nameOf(game, entry.actor)}</small>}</span>
         </button>)}
+        <button type="button" className="night-item" aria-current={!step ? 'step' : undefined}
+          onClick={() => setSelected(dawnStep)}>
+          <span className="step-dot"><Flower2 size={16} /></span><strong>Colocar rosas</strong>
+        </button>
         <Button icon={Plus} onClick={() => setAdding(true)}>Añadir paso</Button>
       </aside>}
-      {step ? <Step key={step.id} game={game} step={step} change={change} reveal={reveal}
-        previous={() => setSelected(steps[current - 1]?.id ?? step.id)} next={() => setSelected(steps[current + 1]?.id ?? '')}
+      {step ? <Step alerts={alerts} game={game} step={step} change={change} reveal={reveal}
+        previous={() => setSelected(steps[current - 1]?.id ?? step.id)} next={() => setSelected(steps[current + 1]?.id ?? dawnStep)}
         onRecorded={() => setSelected('')} /> :
-        <div className="panel empty"><Sunrise size={32} /><h2>{steps.length ? 'Noche revisada' : 'No hay pasos previstos'}</h2>
-          <p>Revisa los pasos o abre el día.</p></div>}
+        <PlaceRoses game={game} pending={steps.length - completed} advance={advance} busy={busy} />}
     </div>
     {adding && <AddStep game={game} onClose={() => setAdding(false)} onAdd={async item => {
       if (await change('Añadió un paso nocturno', state => {

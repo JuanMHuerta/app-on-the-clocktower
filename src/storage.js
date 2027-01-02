@@ -70,7 +70,8 @@ export async function readBook() {
       const book = request.result;
       if (book && (book.version !== 1 || !Array.isArray(book.games) || !Array.isArray(book.people) ||
         !Array.isArray(book.sessions) || !Number.isInteger(book.revision) ||
-        (book.scripts != null && !Array.isArray(book.scripts)))) {
+        (book.scripts != null && !Array.isArray(book.scripts)) ||
+        (book.bagPresets != null && !Array.isArray(book.bagPresets)))) {
         reject(new Error('El registro local no se pudo interpretar.'));
       } else resolve(book ?? emptyBook());
     };

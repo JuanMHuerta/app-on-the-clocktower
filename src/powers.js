@@ -36,9 +36,13 @@ export function taskProblem(game, task, input) {
     if (field.type === 'text' ? !value?.trim() : !field.options.includes(value)) return 'Completa «' + field.label + '».';
   }
   if (task.bluffs) {
-    const value = input.bluffs || [];
-    if (value.length !== Math.min(3, task.bluffs.length) || value.length !== unique(value).length ||
-      value.some(id => !task.bluffs.includes(id))) return 'Completa las coartadas.';
+    const sets = task.snitchRecipients
+      ? task.snitchRecipients.map(seat => input.bluffsBySeat?.[seat.id])
+      : [input.bluffs ?? []];
+    if (sets.some(value => !Array.isArray(value) || value.length !== Math.min(3, task.bluffs.length) ||
+        value.length !== unique(value).length || value.some(id => !task.bluffs.includes(id)))) {
+      return 'Completa las coartadas.';
+    }
   }
   if (task.lifeChoices && selected.some(id => !['live', 'die'].includes(input.life?.[id]))) return 'Registra las tres decisiones.';
   if (task.group) {
